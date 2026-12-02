@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>OV — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <p><a href="ovs.html">← OVs</a></p>
+    <h1 id="titulo">Nova OV / cotação</h1>
+    <div class="cartao">
+      <div class="grade">
+        <label>Número da OV / CT * <input id="numero" placeholder="21512945 - 6704033"></label>
+        <label>Fornecedor * <select id="fornecedor_id"></select></label>
+        <label>Data * <input id="data" placeholder="dd/mm/aaaa"></label>
+        <label>Moeda * <select id="moeda"><option value="USD">Dólar (US$)</option><option value="EUR">Euro (€)</option><option value="BRL">Real (R$)</option></select></label>
+        <label>PTAX do dia da OV * <input id="ptax" inputmode="decimal" placeholder="5,1500"></label>
+        <label>Previsão de entrega <input id="previsao_entrega" placeholder="dd/mm/aaaa"></label>
+        <label>Projeto / evento <select id="projeto_id"></select></label>
+        <label style="grid-column:1/-1">Observação <input id="obs"></label>
+      </div>
+      <p class="ajuda">O PTAX é o da própria OV e fica fixo: todos os valores em reais desta OV usam esse PTAX.</p>
+      <div class="acoes"><button id="salvar">Salvar OV</button><button id="apagar" class="perigo" hidden>Apagar OV</button></div>
+    </div>
+    <div id="itens" hidden>
+      <h2>Itens</h2>
+      <p class="ajuda">O empenho escolhido aqui é só a reserva (previsão). Na hora de pagar, a nota pode usar outro empenho.</p>
+      <div class="tabela-rolagem"><table>
+        <thead><tr><th>PN</th><th>Nomenclatura / descrição</th><th class="num">Qtd</th><th class="num">Preço unit. (moeda)</th><th class="num">Impostos (moeda)</th><th class="num">Total R$</th><th>Empenho reservado</th><th>Situação</th><th>Previsão</th><th></th></tr></thead>
+        <tbody id="linhas"></tbody>
+      </table></div>
+      <datalist id="pns"></datalist>
+    </div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar, buscar, salvar, excluir } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $, aviso, tentar } from './js/ui.js';
+    import { formatarMoeda, formatarData, lerNumeroBR, lerDataBR, formatarNumero } from './js/formato.js';
+    import { totalLinhaOV } from './js/calculos.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('ovs', perfil);
+    let id = new URLSearchParams(location.search).get('id');
+    let ov = null;
+    const [fornecedores, projetos] = await Promise.all([listar('fornecedores', { ordem: 'nome_curto' }), listar('projetos', { ordem: 'nome' })]);
+    let itens = await listar('itens', { ordem: 'pn' });
+    $('#fornecedor_id').append(h('option', { value: '' }, '— escolha —'), ...fornecedores.map((f) => h('option', { value: f.id }, f.nome_curto)));
+    $('#projeto_id').append(h('option', { value: '' }, '— nenhum —'), ...projetos.map((p) => h('option', { value: p.id }, p.nome)));
+    const atualizarPTAX = () => { $('#ptax').disabled = $('#moeda').value === 'BRL'; if ($('#ptax').disabled) $('#ptax').value = ''; };
+    $('#moeda').addEventListener('change', atualizarPTAX);
+
+    $('#salvar').addEventListener('click', async () => {
+      const reg = { numero: $('#numero').value.trim(), fornecedor_id: $('#fornecedor_id').value, data: lerDataBR($('#data').value),
+        moeda: $('#moeda').value, ptax: $('#moeda').value === 'BRL' ? null : lerNumeroBR($('#ptax').value),
+        previsao_entrega: $('#previsao_entrega').value ? lerDataBR($('#previsao_entrega').value) : null,
+        projeto_id: $('#projeto_id').value || null, obs: $('#obs').value.trim() || null };
+      if (!reg.numero || !reg.fornecedor_id || !reg.data) return aviso('Preencha número, fornecedor e data (dd/mm/aaaa).', 'erro');
+      if (reg.moeda !== 'BRL' && !(reg.ptax > 0)) return aviso('Informe o PTAX do dia da OV (ex.: 5,1500).', 'erro');
+      if ($('#previsao_entrega').value && !reg.previsao_entrega) return aviso('Previsão em formato inválido (dd/mm/aaaa).', 'erro');
+      if (id) reg.id = id;
+      const r = await tentar(() => salvar('ovs', reg), 'OV salva.');
+      if (r && !id) { location.href = `ov.html?id=${r.id}`; return; }
+      if (r) carregar();
+    });
+    $('#apagar').addEventListener('click', async () => {
+      if (!confirm('Apagar a OV e todos os itens dela?')) return;
+      if (await tentar(() => excluir('ovs', id), 'OV apagada.') !== undefined) location.href = 'ovs.html';
+    });
+
+    async function linhaItem(l, empenhos) {
+      const item = itens.find((i) => i.id === l.item_id);
+      const campo = (nome, valor, extra = {}) => h('input', { 'data-c': nome, value: valor ?? '', ...extra });
+      const tr = h('tr', {},
+        h('td', {}, campo('pn', item?.pn, { list: 'pns', size: 14 })),
+        h('td', {}, campo('desc', item?.nomenclatura ?? l.descricao, { size: 24 })),
+        h('td', { class: 'num' }, campo('quantidade', l.quantidade != null ? formatarNumero(l.quantidade, 0) : '', { size: 5, inputmode: 'decimal' })),
+        h('td', { class: 'num' }, campo('preco', l.preco_unit_moeda != null ? formatarNumero(l.preco_unit_moeda, 2) : '', { size: 9, inputmode: 'decimal' })),
+        h('td', { class: 'num' }, campo('impostos', l.impostos_moeda ? formatarNumero(l.impostos_moeda, 2) : '', { size: 7, inputmode: 'decimal' })),
+        h('td', { class: 'num', 'data-total': '' }, l.total_brl != null ? formatarMoeda(l.total_brl) : ''),
+        h('td', {}, h('select', { 'data-c': 'empenho' }, h('option', { value: '' }, '—'),
+          empenhos.map((e) => h('option', { value: e.empenho_id, selected: e.empenho_id === l.empenho_reservado_id }, `${e.numero} (saldo futuro ${formatarMoeda(e.saldo_futuro)})`)))),
+        h('td', {}, h('select', { 'data-c': 'situacao' }, ['aguardando', 'parcial', 'entregue', 'cancelado'].map((s) => h('option', { value: s, selected: s === (l.situacao || 'aguardando') }, s)))),
+        h('td', {}, campo('previsao', formatarData(l.previsao_entrega), { size: 9, placeholder: 'dd/mm/aaaa' })),
+        h('td', {}, h('div', { class: 'acoes', style: 'margin:0' },
+          h('button', { onclick: () => salvarLinha(l, tr) }, l.id ? 'Salvar' : 'Adicionar'),
+          l.id ? h('button', { class: 'link', onclick: async () => { if (confirm('Apagar este item?') && await tentar(() => excluir('ov_linhas', l.id), 'Item apagado.') !== undefined) carregar(); } }, 'apagar') : null)));
+      const v = (c) => tr.querySelector(`[data-c="${c}"]`).value;
+      const recalcular = () => {
+        const t = totalLinhaOV({ quantidade: lerNumeroBR(v('quantidade')), preco_unit_moeda: lerNumeroBR(v('preco')), impostos_moeda: lerNumeroBR(v('impostos')) || 0, ptax: ov.ptax, moeda: ov.moeda });
+        tr.querySelector('[data-total]').textContent = t === null || Number.isNaN(t) ? '' : formatarMoeda(t);
+      };
+      for (const c of ['quantidade', 'preco', 'impostos']) tr.querySelector(`[data-c="${c}"]`).addEventListener('input', recalcular);
+      tr.querySelector('[data-c="pn"]').addEventListener('change', () => {
+        const achado = itens.find((i) => i.pn.toUpperCase() === v('pn').trim().toUpperCase());
+        if (achado) tr.querySelector('[data-c="desc"]').value = achado.nomenclatura;
+      });
+      return tr;
+    }
+
+    async function salvarLinha(l, tr) {
+      const v = (c) => tr.querySelector(`[data-c="${c}"]`).value.trim();
+      const pn = v('pn'), desc = v('desc');
+      let item_id = null;
+      if (pn) {
+        let item = itens.find((i) => i.pn.toUpperCase() === pn.toUpperCase());
+        if (!item) {
+          if (!desc) return aviso('PN novo: preencha a nomenclatura para cadastrar o item.', 'erro');
+          item = await tentar(() => salvar('itens', { pn, nomenclatura: desc }));
+          if (!item) return;
+          itens.push(item);
+        }
+        item_id = item.id;
+      }
+      const reg = { ov_id: id, item_id, descricao: item_id ? null : desc || null, quantidade: lerNumeroBR(v('quantidade')),
+        preco_unit_moeda: lerNumeroBR(v('preco')), impostos_moeda: lerNumeroBR(v('impostos')) || 0,
+        empenho_reservado_id: v('empenho') || null, situacao: v('situacao'),
+        previsao_entrega: v('previsao') ? lerDataBR(v('previsao')) : null };
+      if (!item_id && !reg.descricao) return aviso('Informe o PN ou a descrição.', 'erro');
+      if (!(reg.quantidade > 0) || reg.preco_unit_moeda === null) return aviso('Informe quantidade e preço unitário (ex.: 1.234,56).', 'erro');
+      if (v('previsao') && !reg.previsao_entrega) return aviso('Previsão em formato inválido (dd/mm/aaaa).', 'erro');
+      if (l.id) reg.id = l.id;
+      if (await tentar(() => salvar('ov_linhas', reg), 'Item salvo.')) carregar();
+    }
+
+    async function carregar() {
+      ov = await buscar('ovs', id);
+      if (!ov) return aviso('OV não encontrada.', 'erro');
+      $('#titulo').textContent = `OV ${ov.numero}`;
+      for (const c of ['numero', 'fornecedor_id', 'moeda', 'projeto_id', 'obs']) $('#' + c).value = ov[c] ?? '';
+      $('#data').value = formatarData(ov.data); $('#previsao_entrega').value = formatarData(ov.previsao_entrega);
+      $('#ptax').value = ov.ptax ? formatarNumero(ov.ptax, 4) : ''; atualizarPTAX();
+      $('#itens').hidden = false; $('#apagar').hidden = false;
+      $('#pns').replaceChildren(...itens.map((i) => h('option', { value: i.pn }, i.nomenclatura)));
+      const [linhas, empenhos] = await Promise.all([
+        listar('ov_linhas', { filtros: { ov_id: id }, ordem: 'criado_em' }),
+        listar('v_empenho_saldo', { filtros: { fornecedor_id: ov.fornecedor_id, situacao: 'ativo' }, ordem: 'numero' })]);
+      const trs = [];
+      for (const l of [...linhas, {}]) trs.push(await linhaItem(l, empenhos));
+      $('#linhas').replaceChildren(...trs);
+    }
+    atualizarPTAX();
+    if (id) carregar();
+  </script>
+</body>
+</html>

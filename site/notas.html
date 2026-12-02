@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Notas fiscais — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>Notas fiscais</h1>
+    <div class="barra">
+      <label>Buscar número <input id="busca"></label>
+      <label>Fornecedor <select id="fornecedor"><option value="">Todos</option></select></label>
+      <label>Mostrar <select id="filtro"><option value="">Todas</option><option value="sem_cp">Sem CP</option><option value="rateio">Rateio que não fecha</option></select></label>
+      <button onclick="location.href='nota.html'">Nova nota</button>
+    </div>
+    <div class="tabela-rolagem" id="lista"></div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $ } from './js/ui.js';
+    import { formatarMoeda, formatarData } from './js/formato.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('notas', perfil);
+    const fornecedores = await listar('fornecedores', { ordem: 'nome_curto' });
+    const nomeF = Object.fromEntries(fornecedores.map((f) => [f.id, f.nome_curto]));
+    $('#fornecedor').append(...fornecedores.map((f) => h('option', { value: f.id }, f.nome_curto)));
+    const [notas, situacoes, cps] = await Promise.all([listar('notas_fiscais', { ordem: 'emissao', asc: false }), listar('v_nota_situacao'), listar('cps')]);
+    const sit = Object.fromEntries(situacoes.map((s) => [s.nota_id, s]));
+    const cpNum = Object.fromEntries(cps.map((c) => [c.id, c.numero]));
+    const SELO = { completo: 'verde', incompleto: 'vermelho', excedido: 'vermelho' };
+
+    function desenhar() {
+      const b = $('#busca').value.trim();
+      const lista = notas.filter((n) => (!b || n.numero.includes(b)) && (!$('#fornecedor').value || n.fornecedor_id === $('#fornecedor').value)
+        && ($('#filtro').value !== 'sem_cp' || !n.cp_id) && ($('#filtro').value !== 'rateio' || sit[n.id]?.situacao_rateio !== 'completo'));
+      if (!lista.length) return $('#lista').replaceChildren(h('div', { class: 'vazio' }, 'Nenhuma nota.'));
+      $('#lista').replaceChildren(h('table', {},
+        h('thead', {}, h('tr', {}, ['NF', 'Emissão', 'Fornecedor', 'Tipo', 'Valor', 'Rateio', 'CP'].map((t, i) => h('th', { class: i === 4 ? 'num' : '' }, t)))),
+        h('tbody', {}, lista.map((n) => h('tr', { class: 'clicavel', onclick: () => location.href = `nota.html?id=${n.id}` },
+          h('td', {}, n.numero), h('td', {}, formatarData(n.emissao)), h('td', {}, nomeF[n.fornecedor_id]), h('td', {}, n.tipo === 'servico' ? 'Serviço' : 'Material'),
+          h('td', { class: 'num' }, formatarMoeda(n.valor)),
+          h('td', {}, h('span', { class: `selo ${SELO[sit[n.id]?.situacao_rateio]}` }, sit[n.id]?.situacao_rateio || '')),
+          h('td', {}, n.cp_id ? cpNum[n.cp_id] : h('span', { class: 'selo amarelo' }, 'sem CP')))))));
+    }
+    for (const i of ['busca', 'fornecedor', 'filtro']) $('#' + i).addEventListener('input', desenhar);
+    desenhar();
+  </script>
+</body>
+</html>

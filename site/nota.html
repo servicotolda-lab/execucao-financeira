@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Nota fiscal — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <p><a href="notas.html">← Notas fiscais</a></p>
+    <h1 id="titulo">Nova nota fiscal</h1>
+    <div class="cartao">
+      <div class="grade">
+        <label>Fornecedor * <select id="fornecedor_id"></select></label>
+        <label>CNPJ emissor (matriz/filial) <select id="cnpj_emissor"></select></label>
+        <label>Número da NF * <input id="numero"></label>
+        <label>Emissão * <input id="emissao" placeholder="dd/mm/aaaa"></label>
+        <label>Valor da nota (R$) * <input id="valor" inputmode="decimal"></label>
+        <label>Tipo * <select id="tipo"><option value="material">Material</option><option value="servico">Serviço</option></select></label>
+        <label>CP <select id="cp_id"></select></label>
+        <label style="grid-column:1/-1">Chave de acesso (44 dígitos) <input id="chave_acesso"></label>
+        <label style="grid-column:1/-1">Observação <input id="obs"></label>
+      </div>
+      <p class="ajuda">Nota de transporte não entra: peça à empresa a nota de venda/prestação para pagamento.</p>
+      <div class="acoes"><button id="salvar">Salvar nota</button><button id="apagar" class="perigo" hidden>Apagar nota</button></div>
+    </div>
+    <div id="detalhes" hidden>
+      <h2>Pagamento: de quais empenhos sai o dinheiro</h2>
+      <p class="ajuda">A soma tem que fechar com o valor da nota. Use o empenho que for mais vantajoso, mesmo que a OV tenha reservado outro.</p>
+      <div id="selo-rateio"></div>
+      <div class="tabela-rolagem" style="margin-top:8px" id="rateios"></div>
+      <div class="barra" style="margin-top:8px">
+        <label style="flex:1">Empenho <select id="rat-empenho"></select></label>
+        <label>Valor (R$) <input id="rat-valor" inputmode="decimal"></label>
+        <button id="ratear">Incluir</button>
+        <button id="completar" class="secundario">Preencher com o que falta</button>
+      </div>
+
+      <h2>Itens entregues nesta nota</h2>
+      <div class="tabela-rolagem" id="entregues"></div>
+      <div class="barra" style="margin-top:8px">
+        <label style="flex:1">Item da OV <select id="ent-linha"></select></label>
+        <label>Quantidade <input id="ent-qtd" inputmode="decimal" size="6"></label>
+        <label>Valor na nota (R$) <input id="ent-valor" inputmode="decimal" size="10"></label>
+        <button id="entregar">Incluir</button>
+      </div>
+
+      <h2>Documentos para a certificação</h2>
+      <div class="cartao" id="documentos"></div>
+    </div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar, buscar, salvar, excluir, sb } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $, aviso, tentar, classeValor } from './js/ui.js';
+    import { formatarMoeda, formatarData, lerNumeroBR, lerDataBR, formatarNumero } from './js/formato.js';
+    import { situacaoRateio, somaRateio } from './js/calculos.js';
+    import { mostrarCampo } from './js/campos.js';
+    import { documentosExigidos } from './js/documentos.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('notas', perfil);
+    let id = new URLSearchParams(location.search).get('id');
+    let nota = null;
+    const [fornecedores, cnpjs, cps] = await Promise.all([
+      listar('fornecedores', { ordem: 'nome_curto' }), listar('fornecedor_cnpjs', { ordem: 'cnpj' }), listar('cps', { ordem: 'data', asc: false })]);
+    $('#fornecedor_id').append(h('option', { value: '' }, '— escolha —'), ...fornecedores.map((f) => h('option', { value: f.id }, f.nome_curto)));
+    $('#cp_id').append(h('option', { value: '' }, '— ainda sem CP —'), ...cps.map((c) => h('option', { value: c.id }, `CP ${c.numero} (${c.situacao.replace('_', ' ')})`)));
+    const filtrarCnpj = () => $('#cnpj_emissor').replaceChildren(h('option', { value: '' }, '—'),
+      ...cnpjs.filter((c) => c.fornecedor_id === $('#fornecedor_id').value).map((c) => h('option', { value: c.cnpj }, `${mostrarCampo({ tipo: 'cnpj' }, c.cnpj)} (${c.tipo})`)));
+    $('#fornecedor_id').addEventListener('change', filtrarCnpj);
+
+    $('#salvar').addEventListener('click', async () => {
+      const reg = { fornecedor_id: $('#fornecedor_id').value, cnpj_emissor: $('#cnpj_emissor').value || null, numero: $('#numero').value.trim(),
+        emissao: lerDataBR($('#emissao').value), valor: lerNumeroBR($('#valor').value), tipo: $('#tipo').value,
+        cp_id: $('#cp_id').value || null, chave_acesso: $('#chave_acesso').value.replace(/\D/g, '') || null, obs: $('#obs').value.trim() || null };
+      if (!reg.fornecedor_id || !reg.numero || !reg.emissao || !(reg.valor > 0)) return aviso('Preencha fornecedor, número, emissão (dd/mm/aaaa) e valor.', 'erro');
+      if (reg.chave_acesso && reg.chave_acesso.length !== 44) return aviso('A chave de acesso tem 44 dígitos.', 'erro');
+      if (id) reg.id = id;
+      const r = await tentar(() => salvar('notas_fiscais', reg), 'Nota salva.');
+      if (r && !id) { location.href = `nota.html?id=${r.id}`; return; }
+      if (r) carregar();
+    });
+    $('#apagar').addEventListener('click', async () => {
+      if (!confirm('Apagar a nota, o rateio e as entregas dela?')) return;
+      if (await tentar(() => excluir('notas_fiscais', id), 'Nota apagada.') !== undefined) location.href = 'notas.html';
+    });
+
+    let rateios = [];
+    async function carregar() {
+      nota = await buscar('notas_fiscais', id);
+      if (!nota) return aviso('Nota não encontrada.', 'erro');
+      $('#titulo').textContent = `NF ${nota.numero}`;
+      $('#fornecedor_id').value = nota.fornecedor_id; filtrarCnpj();
+      for (const c of ['cnpj_emissor', 'numero', 'tipo', 'cp_id', 'chave_acesso', 'obs']) $('#' + c).value = nota[c] ?? '';
+      $('#emissao').value = formatarData(nota.emissao); $('#valor').value = formatarNumero(nota.valor);
+      $('#detalhes').hidden = false; $('#apagar').hidden = false;
+
+      const [empenhos, entregues, linhasAbertas] = await Promise.all([
+        listar('v_empenho_saldo', { filtros: { fornecedor_id: nota.fornecedor_id }, ordem: 'numero' }),
+        listar('nota_linhas', { select: 'id, quantidade, valor, ov_linhas(id, descricao, quantidade, ovs(numero), itens(pn, nomenclatura))', filtros: { nota_id: id } }),
+        listar('ov_linhas', { select: 'id, descricao, quantidade, situacao, total_brl, ovs!inner(numero, fornecedor_id), itens(pn, nomenclatura)', filtros: { 'ovs.fornecedor_id': nota.fornecedor_id } }),
+      ]);
+      rateios = await listar('nota_rateios', { filtros: { nota_id: id } });
+      const empPorId = Object.fromEntries(empenhos.map((e) => [e.empenho_id, e]));
+
+      const situacao = situacaoRateio(nota.valor, rateios);
+      const falta = Math.round((nota.valor - somaRateio(rateios)) * 100) / 100;
+      $('#selo-rateio').replaceChildren(h('span', { class: `selo ${situacao === 'completo' ? 'verde' : 'vermelho'}` },
+        situacao === 'completo' ? 'Rateio completo' : situacao === 'excedido' ? `Rateio passou ${formatarMoeda(-falta)} do valor da nota` : `Falta ratear ${formatarMoeda(falta)}`));
+      $('#rateios').replaceChildren(rateios.length ? h('table', {}, h('tbody', {}, rateios.map((r) => h('tr', {},
+        h('td', {}, empPorId[r.empenho_id]?.numero || ''), h('td', { class: 'num' }, formatarMoeda(r.valor)),
+        h('td', {}, h('button', { class: 'link', onclick: async () => { if (await tentar(() => excluir('nota_rateios', r.id), 'Removido.') !== undefined) carregar(); } }, 'remover'))))))
+        : h('div', { class: 'vazio' }, 'Nenhum empenho escolhido ainda.'));
+      $('#rat-empenho').replaceChildren(h('option', { value: '' }, '— escolha —'), ...empenhos.filter((e) => e.situacao === 'ativo')
+        .map((e) => h('option', { value: e.empenho_id }, `${e.numero} — saldo real ${formatarMoeda(e.saldo_real)}${e.finalidade ? ' — ' + e.finalidade : ''}`)));
+
+      const rotLinha = (l) => `OV ${l.ovs?.numero} — ${l.itens ? `${l.itens.pn} ${l.itens.nomenclatura}` : l.descricao} (qtd ${formatarNumero(l.quantidade, 0)})`;
+      $('#entregues').replaceChildren(entregues.length ? h('table', {}, h('tbody', {}, entregues.map((e) => h('tr', {},
+        h('td', {}, rotLinha(e.ov_linhas)), h('td', { class: 'num' }, `qtd ${formatarNumero(e.quantidade, 0)}`), h('td', { class: 'num' }, formatarMoeda(e.valor)),
+        h('td', {}, h('button', { class: 'link', onclick: async () => { if (await tentar(() => excluir('nota_linhas', e.id), 'Removido.') !== undefined) carregar(); } }, 'remover'))))))
+        : h('div', { class: 'vazio' }, 'Nenhum item da OV ligado a esta nota.'));
+      $('#ent-linha').replaceChildren(h('option', { value: '' }, '— itens pendentes do fornecedor —'),
+        ...linhasAbertas.filter((l) => ['aguardando', 'parcial'].includes(l.situacao)).map((l) => h('option', { value: l.id }, `${rotLinha(l)} — ${l.situacao}`)));
+
+      // Documentos: Taquari se algum empenho do rateio vem de origem que exige os documentos.
+      let taquari = false;
+      if (rateios.length) {
+        const { data } = await sb.from('empenho_celulas').select('empenho_id, celulas_credito(origens(exige_docs_taquari))').in('empenho_id', rateios.map((r) => r.empenho_id));
+        taquari = (data || []).some((x) => x.celulas_credito?.origens?.exige_docs_taquari);
+      }
+      const marcados = nota.documentos || {};
+      $('#documentos').replaceChildren(
+        taquari ? h('p', { class: 'ajuda' }, 'Empenho de recurso da Taquari: entram os dois documentos extras.') : null,
+        ...documentosExigidos({ tipo: nota.tipo, taquari }).map((d) => h('label', { style: 'flex-direction:row; align-items:center; gap:8px; color:inherit' },
+          h('input', { type: 'checkbox', checked: !!marcados[d.chave], onchange: async (ev) => {
+            const novos = { ...(nota.documentos || {}), [d.chave]: ev.target.checked };
+            const r = await tentar(() => salvar('notas_fiscais', { id, documentos: novos }));
+            if (r) nota.documentos = r.documentos;
+          } }), d.nome)));
+    }
+
+    $('#completar').addEventListener('click', () => {
+      const falta = Math.round((nota.valor - somaRateio(rateios)) * 100) / 100;
+      if (falta > 0) $('#rat-valor').value = formatarNumero(falta);
+    });
+    $('#ratear').addEventListener('click', async () => {
+      const reg = { nota_id: id, empenho_id: $('#rat-empenho').value, valor: lerNumeroBR($('#rat-valor').value) };
+      if (!reg.empenho_id || !(reg.valor > 0)) return aviso('Escolha o empenho e informe o valor.', 'erro');
+      if (await tentar(() => salvar('nota_rateios', reg), 'Incluído no rateio.')) { $('#rat-valor').value = ''; carregar(); }
+    });
+    $('#entregar').addEventListener('click', async () => {
+      const reg = { nota_id: id, ov_linha_id: $('#ent-linha').value, quantidade: lerNumeroBR($('#ent-qtd').value), valor: lerNumeroBR($('#ent-valor').value) };
+      if (!reg.ov_linha_id || !(reg.quantidade > 0)) return aviso('Escolha o item e a quantidade entregue.', 'erro');
+      if (await tentar(() => salvar('nota_linhas', reg), 'Entrega registrada.')) { for (const i of ['ent-qtd', 'ent-valor']) $('#' + i).value = ''; carregar(); }
+    });
+    if (id) carregar();
+  </script>
+</body>
+</html>

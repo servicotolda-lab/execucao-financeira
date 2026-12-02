@@ -43,7 +43,7 @@ export async function executarImportacao(leitura, progresso = () => {}) {
     const linhas = ov.linhas.map((l) => {
       if (l.empenho && !idEmpenho[l.empenho]) avisos.push(`OV ${ov.numero} (${l.nomenclatura}): empenho ${l.empenho} não cadastrado; reserva não ligada.`);
       return { ov_id: o.id, item_id: l.pn ? idItem.get(l.pn.toUpperCase()) : null, descricao: l.pn ? null : l.nomenclatura,
-        quantidade: l.quantidade, preco_unit_moeda: l.preco_unit_moeda, impostos_moeda: l.impostos_moeda,
+        quantidade: l.quantidade, preco_unit_moeda: l.preco_unit_moeda, impostos_moeda: 0, total_moeda: l.total_moeda,
         empenho_reservado_id: l.empenho ? idEmpenho[l.empenho] || null : null, situacao: l.situacao,
         previsao_entrega: l.previsao_entrega, obs: l.obs };
     });

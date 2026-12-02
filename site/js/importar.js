@@ -9,7 +9,7 @@ const texto = (v) => (v === null || v === undefined ? '' : v instanceof Date ? '
 export function num(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
   if (v instanceof Date || v === null || v === undefined) return null;
-  return lerNumeroBR(String(v).replace(/\$/g, ''));
+  return lerNumeroBR(String(v).replace(/US\$|R\$|\$/g, ''));
 }
 
 export function data(v) {
@@ -88,18 +88,17 @@ export function lerPlanilha(abas, { empenhos = {} } = {}) {
         problemas.push(`Aba ${nomeAba}, linha ${linha} (${nome}): quantidade "${texto(l[2])}" ilegível; gravada como 1 — corrija.`);
         quantidade = 1;
       }
-      let totalMoeda = ov.moeda === 'USD' ? num(l[4]) : null;
-      if (totalMoeda === null) {
-        const emReais = totalR ?? (num(l[5]) !== null ? arred(num(l[5]) * quantidade) : null);
-        totalMoeda = emReais === null ? 0 : ov.moeda === 'USD' ? emReais / ov.ptax : emReais;
-      }
-      const preco = Math.floor((totalMoeda / quantidade) * 10000) / 10000;
-      const impostos = Math.max(arred(totalMoeda - preco * quantidade, 4), 0);
+      // Unitário e total como digitados na planilha (U$ para OV em dólar; R$ para OV em real).
+      let unit = ov.moeda === 'USD' ? num(l[3]) : num(l[5]);
+      let totalMoeda = ov.moeda === 'USD' ? num(l[4]) : totalR;
+      if (ov.moeda === 'USD' && totalMoeda === null && totalR !== null) totalMoeda = arred(totalR / ov.ptax, 4);
+      if (totalMoeda === null && unit !== null) totalMoeda = arred(unit * quantidade, 4);
+      if (unit === null) unit = totalMoeda === null ? 0 : arred(totalMoeda / quantidade, 4);
       const status = SITUACAO[texto(l[21]).toLowerCase().replace(/[^a-z]/g, '')] || 'aguardando';
       const pn = texto(l[1]);
       const item = {
         linha, pn: pn && pn !== '-' ? pn.split('/')[0].trim() : null, nomenclatura: nome, quantidade,
-        preco_unit_moeda: preco, impostos_moeda: impostos, total_planilha: totalR,
+        preco_unit_moeda: unit, impostos_moeda: 0, total_moeda: totalMoeda, total_planilha: totalR,
         empenho: lerNE(l[17]) || lerNE(l[16]), situacao: status, previsao_entrega: data(l[10]),
         obs: [texto(l[20]), pn.includes('/') ? `PN alternativo: ${pn}` : ''].filter(Boolean).join(' · ') || null,
       };

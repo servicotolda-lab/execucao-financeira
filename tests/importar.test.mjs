@@ -52,13 +52,15 @@ test('OVs: agrupa por CT/OV, PTAX da OV, moeda e cancelados', () => {
   assert.equal(ov1.moeda, 'USD'); assert.equal(ov1.ptax, 5.2); assert.equal(ov1.fornecedor, 'Helibras');
   assert.equal(ov1.linhas.length, 3);
   const [l1, l2, l3] = ov1.linhas;
-  assert.equal(Math.round((l1.quantidade * l1.preco_unit_moeda + l1.impostos_moeda) * 100) / 100, 1711.84);
+  assert.equal(l1.preco_unit_moeda, 821.69); assert.equal(l1.total_moeda, 1711.84); assert.equal(l1.quantidade, 2);
   assert.equal(l1.empenho, '2024NE002013'); assert.equal(l1.situacao, 'entregue');
   assert.equal(l2.situacao, 'aguardando'); assert.equal(l2.empenho, '2025NE002943');
   assert.equal(l3.situacao, 'cancelado');
   const mod = r.ovs[2];
   assert.equal(mod.moeda, 'BRL'); assert.equal(mod.fornecedor, 'Safran'); assert.equal(mod.linhas.length, 2);
   assert.equal(mod.linhas[1].empenho, '2024NE004638');
+  assert.equal(mod.linhas[0].preco_unit_moeda, 422498.22); assert.equal(mod.linhas[0].total_moeda, 422498.22);
+  assert.equal(ov1.linhas[2].total_moeda, 1711.84);
 });
 
 test('quantidade ilegível vira 1 e entra nas pendências', () => {
@@ -90,4 +92,13 @@ test('resumo por aba bate com o Total R$ da planilha', () => {
   const r = lerPlanilha({ '2026': ABA_2026 }, { empenhos });
   assert.equal(r.resumo['2026'].linhas, 7);
   assert.equal(r.resumo['2026'].totalPlanilha, Math.round((8901.57 + 1065.17 + 653.87 + 422498.22 + 100334.65 + 753.46) * 100) / 100);
+});
+
+test('num lê valores como aparecem na planilha (R$, $ e negativos)', async () => {
+  const { num } = await import('../site/js/importar.js');
+  assert.equal(num('R$ 1.065,17'), 1065.17);
+  assert.equal(num('$1.711,84'), 1711.84);
+  assert.equal(num('-R$ 293,37'), -293.37);
+  assert.equal(num('R$ 5,18'), 5.18);
+  assert.equal(num('xxxx'), null);
 });

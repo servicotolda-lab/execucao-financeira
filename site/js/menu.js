@@ -2,7 +2,7 @@ import { h } from './ui.js';
 import { sair } from './api.js';
 
 const PAGINAS = [
-  ['painel', 'Painel'], ['creditos', 'Créditos'], ['empenhos', 'Empenhos'], ['ovs', 'OVs'],
+  ['painel', 'Painel'], ['creditos', 'Créditos'], ['solemps', 'SOLEMP'], ['empenhos', 'Empenhos'], ['ovs', 'OVs'],
   ['notas', 'Notas fiscais'], ['cps', 'CP'], ['cadastros', 'Cadastros'],
 ];
 

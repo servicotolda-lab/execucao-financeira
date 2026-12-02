@@ -54,3 +54,7 @@ button:disabled { opacity: .5; cursor: default; }
 .login h1 { text-align: center; }
 .vazio { color: var(--suave); padding: 16px; text-align: center; }
 @media print { .topo, .acoes, .barra, button { display: none !important; } body { background: #fff; } }
+table.planilha td, table.planilha th { white-space: nowrap; font-size: 13px; }
+table.planilha input, table.planilha select { font-size: 13px; }
+table.planilha.moeda-real .so-estrangeira { display: none; }
+table.planilha tfoot th { border-top: 2px solid var(--borda, #ccc); }

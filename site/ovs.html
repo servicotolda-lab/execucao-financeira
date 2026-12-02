@@ -16,7 +16,10 @@
       <div class="tabela-rolagem" id="historico"></div>
     </div>
     <div class="barra">
-      <label>Buscar OV <input id="busca"></label>
+      <label>Ver <select id="modo"><option value="itens">Todos os itens (como a planilha)</option><option value="ovs">Uma linha por OV</option></select></label>
+      <label>Aba / ano <select id="aba"><option value="">Todas</option></select></label>
+      <label>Status <select id="status"><option value="">Todos</option><option value="pendentes">Pendentes (aguardando ou parcial)</option><option value="aguardando">Aguardando</option><option value="parcial">Parcial</option><option value="entregue">Entregue</option><option value="cancelado">Cancelado</option></select></label>
+      <label>Buscar (OV, PN ou nomenclatura) <input id="busca"></label>
       <label>Fornecedor <select id="fornecedor"><option value="">Todos</option></select></label>
       <button onclick="location.href='ov.html'">Nova OV</button>
     </div>
@@ -32,23 +35,58 @@
     montarMenu('ovs', perfil);
     const fornecedores = await listar('fornecedores', { ordem: 'nome_curto' });
     $('#fornecedor').append(...fornecedores.map((f) => h('option', { value: f.id }, f.nome_curto)));
-    const ovs = await listar('ovs', { select: 'id, numero, data, moeda, ptax, previsao_entrega, fornecedor_id, fornecedores(nome_curto), projetos(nome), ov_linhas(total_brl, situacao)', ordem: 'data', asc: false });
+    const [ovs, itensOV] = await Promise.all([
+      listar('ovs', { select: 'id, numero, data, moeda, ptax, previsao_entrega, fornecedor_id, obs, fornecedores(nome_curto), projetos(nome), ov_linhas(total_brl, situacao)' }),
+      listar('v_ov_planilha', { ordem: 'criado_em' })]);
+    const abaDaOV = Object.fromEntries(itensOV.map((l) => [l.ov_id, l.aba]));
+    [...new Set(itensOV.map((l) => l.aba))].sort().reverse().forEach((a) => $('#aba').append(h('option', { value: a }, a)));
+    const NOME_SIT = { aguardando: 'Aguardando', parcial: 'Parcial', entregue: 'Entregue', cancelado: 'Cancelado' };
+    const COR_SIT = { aguardando: 'amarelo', parcial: 'amarelo', entregue: 'verde', cancelado: '' };
+    const passaStatus = (sit) => { const f = $('#status').value; return !f || (f === 'pendentes' ? ['aguardando', 'parcial'].includes(sit) : sit === f); };
 
-    function desenhar() {
+    function desenharItens() {
       const b = $('#busca').value.trim().toUpperCase();
-      const lista = ovs.filter((o) => (!b || o.numero.toUpperCase().includes(b)) && (!$('#fornecedor').value || o.fornecedor_id === $('#fornecedor').value));
+      const lista = itensOV.filter((l) => (!$('#aba').value || l.aba === $('#aba').value) && (!$('#fornecedor').value || l.fornecedor_id === $('#fornecedor').value)
+        && passaStatus(l.situacao) && (!b || [l.ov_numero, l.pn, l.nomenclatura].some((x) => (x || '').toUpperCase().includes(b))));
+      if (!lista.length) return $('#lista').replaceChildren(h('div', { class: 'vazio' }, 'Nenhum item.'));
+      const cab = ['Nomenclatura', 'PN', 'QT', 'Cot. unit. (moeda)', 'Total (moeda)', 'Cot. unit. R$', 'Total R$', 'CT / OV', 'Dólar (PTAX)', 'Empresa', 'Previsão', 'NF', 'QTD entregue', 'Valor nota', 'Data nota', 'Valor restante', 'NE prevista', 'NE utilizada', 'CP', 'Atraso', 'Obs / cobrança', 'Status'];
+      const numericas = [2, 3, 4, 5, 6, 8, 12, 13, 15, 19];
+      const soma = (c) => lista.filter((l) => l.situacao !== 'cancelado').reduce((t, l) => t + Number(l[c] || 0), 0);
+      $('#lista').replaceChildren(h('table', { class: 'planilha' },
+        h('thead', {}, h('tr', {}, cab.map((t, i) => h('th', { class: numericas.includes(i) ? 'num' : '' }, t)))),
+        h('tbody', {}, lista.map((l) => h('tr', { class: 'clicavel', onclick: () => location.href = `ov.html?id=${l.ov_id}` },
+          h('td', {}, l.nomenclatura), h('td', {}, l.pn || ''), h('td', { class: 'num' }, formatarNumero(l.quantidade, 0)),
+          h('td', { class: 'num' }, formatarMoeda(l.preco_unit_moeda, l.moeda)), h('td', { class: 'num' }, formatarMoeda(l.total_moeda, l.moeda)),
+          h('td', { class: 'num' }, formatarMoeda(l.unit_brl)), h('td', { class: 'num' }, formatarMoeda(l.total_brl)),
+          h('td', {}, l.ov_numero), h('td', { class: 'num' }, l.moeda === 'BRL' ? '—' : formatarNumero(l.ptax, 4)), h('td', {}, l.fornecedor),
+          h('td', {}, formatarData(l.previsao_entrega)), h('td', {}, l.notas || ''), h('td', { class: 'num' }, formatarNumero(l.qtd_entregue, 0)),
+          h('td', { class: 'num' }, l.valor_notas ? formatarMoeda(l.valor_notas) : ''), h('td', {}, formatarData(l.data_nota)),
+          h('td', { class: 'num' }, formatarMoeda(l.valor_restante)), h('td', {}, l.ne_prevista || ''), h('td', {}, l.ne_utilizada || ''), h('td', {}, l.cps || ''),
+          h('td', { class: 'num' }, l.dias_atraso > 0 ? h('span', { class: 'selo vermelho' }, String(l.dias_atraso)) : ''),
+          h('td', {}, l.obs || ''), h('td', {}, h('span', { class: `selo ${COR_SIT[l.situacao]}` }, NOME_SIT[l.situacao]))))),
+        h('tfoot', {}, h('tr', {}, h('th', { colspan: 6 }, `${lista.length} itens — totais sem cancelados`), h('th', { class: 'num' }, formatarMoeda(soma('total_brl'))),
+          h('th', { colspan: 6 }), h('th', { class: 'num' }, formatarMoeda(soma('valor_notas'))), h('th', {}), h('th', { class: 'num' }, formatarMoeda(soma('valor_restante'))), h('th', { colspan: 6 })))));
+    }
+
+    function desenharOVs() {
+      const b = $('#busca').value.trim().toUpperCase();
+      const lista = ovs.filter((o) => (!b || o.numero.toUpperCase().includes(b)) && (!$('#fornecedor').value || o.fornecedor_id === $('#fornecedor').value)
+        && (!$('#aba').value || abaDaOV[o.id] === $('#aba').value) && (!$('#status').value || o.ov_linhas.some((l) => passaStatus(l.situacao))))
+        .sort((x, y) => String(abaDaOV[y.id] || '').localeCompare(String(abaDaOV[x.id] || '')) || x.numero.localeCompare(y.numero));
       if (!lista.length) return $('#lista').replaceChildren(h('div', { class: 'vazio' }, 'Nenhuma OV.'));
       $('#lista').replaceChildren(h('table', {},
-        h('thead', {}, h('tr', {}, ['OV', 'Data', 'Fornecedor', 'Projeto', 'Moeda / PTAX', 'Previsão', 'Itens', 'Pendentes', 'Total R$'].map((t, i) => h('th', { class: i >= 6 ? 'num' : '' }, t)))),
+        h('thead', {}, h('tr', {}, ['OV', 'Aba / ano', 'Data', 'Fornecedor', 'Projeto', 'Moeda / PTAX', 'Itens', 'Pendentes', 'Total R$'].map((t, i) => h('th', { class: i >= 6 ? 'num' : '' }, t)))),
         h('tbody', {}, lista.map((o) => {
           const pend = o.ov_linhas.filter((l) => ['aguardando', 'parcial'].includes(l.situacao)).length;
           return h('tr', { class: 'clicavel', onclick: () => location.href = `ov.html?id=${o.id}` },
-            h('td', {}, o.numero), h('td', {}, formatarData(o.data)), h('td', {}, o.fornecedores?.nome_curto), h('td', {}, o.projetos?.nome || ''),
-            h('td', {}, o.moeda === 'BRL' ? 'R$' : `${o.moeda} · ${formatarNumero(o.ptax, 4)}`), h('td', {}, formatarData(o.previsao_entrega)),
+            h('td', {}, o.numero), h('td', {}, abaDaOV[o.id] || ''), h('td', {}, formatarData(o.data)), h('td', {}, o.fornecedores?.nome_curto), h('td', {}, o.projetos?.nome || ''),
+            h('td', {}, o.moeda === 'BRL' ? 'R$' : `${o.moeda} · ${formatarNumero(o.ptax, 4)}`),
             h('td', { class: 'num' }, o.ov_linhas.length), h('td', { class: 'num' }, pend ? h('span', { class: 'selo amarelo' }, pend) : '0'),
-            h('td', { class: 'num' }, formatarMoeda(o.ov_linhas.reduce((s, l) => s + Number(l.total_brl), 0))));
+            h('td', { class: 'num' }, formatarMoeda(o.ov_linhas.filter((l) => l.situacao !== 'cancelado').reduce((s, l) => s + Number(l.total_brl), 0))));
         }))));
     }
+    const desenhar = () => ($('#modo').value === 'itens' ? desenharItens() : desenharOVs());
+    for (const c of ['modo', 'aba', 'status', 'fornecedor']) $('#' + c).addEventListener('input', desenhar);
     $('#busca').addEventListener('input', desenhar); $('#fornecedor').addEventListener('input', desenhar); desenhar();
 
     $('#ver').addEventListener('click', async () => {

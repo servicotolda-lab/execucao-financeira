@@ -2,9 +2,10 @@
 
 const arred = (n) => Math.round(n * 100) / 100;
 
-export function totalLinhaOV({ quantidade, preco_unit_moeda, impostos_moeda = 0, ptax, moeda }) {
+export function totalLinhaOV({ quantidade, preco_unit_moeda, impostos_moeda = 0, total_moeda = null, ptax, moeda }) {
   const taxa = moeda === 'BRL' ? 1 : Number(ptax);
   if (!taxa || !Number.isFinite(taxa)) return null;
+  if (total_moeda !== null && total_moeda !== undefined && total_moeda !== '') return arred(Number(total_moeda) * taxa);
   return arred((Number(quantidade) * Number(preco_unit_moeda) + Number(impostos_moeda || 0)) * taxa);
 }
 

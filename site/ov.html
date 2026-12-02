@@ -14,7 +14,7 @@
       <div class="grade">
         <label>Número da OV / CT * <input id="numero" placeholder="21512945 - 6704033"></label>
         <label>Fornecedor * <select id="fornecedor_id"></select></label>
-        <label>Data * <input id="data" placeholder="dd/mm/aaaa"></label>
+        <label>Data <input id="data" placeholder="dd/mm/aaaa"></label>
         <label>Moeda * <select id="moeda"><option value="USD">Dólar (US$)</option><option value="EUR">Euro (€)</option><option value="BRL">Real (R$)</option></select></label>
         <label>PTAX do dia da OV * <input id="ptax" inputmode="decimal" placeholder="5,1500"></label>
         <label>Previsão de entrega <input id="previsao_entrega" placeholder="dd/mm/aaaa"></label>
@@ -25,11 +25,15 @@
       <div class="acoes"><button id="salvar">Salvar OV</button><button id="apagar" class="perigo" hidden>Apagar OV</button></div>
     </div>
     <div id="itens" hidden>
-      <h2>Itens</h2>
-      <p class="ajuda">O empenho escolhido aqui é só a reserva (previsão). Na hora de pagar, a nota pode usar outro empenho.</p>
-      <div class="tabela-rolagem"><table>
-        <thead><tr><th>PN</th><th>Nomenclatura / descrição</th><th class="num">Qtd</th><th class="num">Preço unit. (moeda)</th><th class="num">Impostos (moeda)</th><th class="num">Total R$</th><th>Empenho reservado</th><th>Situação</th><th>Previsão</th><th></th></tr></thead>
+      <h2>Itens da OV</h2>
+      <p class="ajuda">As colunas seguem a planilha "Execução financeira". Você preenche nomenclatura, PN, QT, cotação unitária, total, NE prevista, previsão, status e observação. O resto (entregue, NF, valor da nota, restante, NE utilizada, CP, atraso) vem sozinho das notas fiscais lançadas. A NE prevista é só reserva: na hora de pagar, a nota pode usar outra NE.</p>
+      <div class="tabela-rolagem"><table class="planilha">
+        <thead><tr><th>Nomenclatura</th><th>PN</th><th class="num">QT</th><th class="num" data-moeda>Cot. unit.</th><th class="num" data-moeda>Total</th>
+          <th class="num so-estrangeira">Cot. unit. R$</th><th class="num">Total R$</th><th>NE prevista</th>
+          <th class="num">QTD entregue</th><th>NF</th><th class="num">Valor nota</th><th>Data nota</th><th class="num">Valor restante</th><th>NE utilizada</th><th>CP</th>
+          <th>Previsão</th><th class="num">Atraso (dias)</th><th>Status</th><th>Obs / cobrança</th><th></th></tr></thead>
         <tbody id="linhas"></tbody>
+        <tfoot id="rodape"></tfoot>
       </table></div>
       <datalist id="pns"></datalist>
     </div>
@@ -53,11 +57,12 @@
     $('#moeda').addEventListener('change', atualizarPTAX);
 
     $('#salvar').addEventListener('click', async () => {
-      const reg = { numero: $('#numero').value.trim(), fornecedor_id: $('#fornecedor_id').value, data: lerDataBR($('#data').value),
+      const reg = { numero: $('#numero').value.trim(), fornecedor_id: $('#fornecedor_id').value, data: $('#data').value ? lerDataBR($('#data').value) : null,
         moeda: $('#moeda').value, ptax: $('#moeda').value === 'BRL' ? null : lerNumeroBR($('#ptax').value),
         previsao_entrega: $('#previsao_entrega').value ? lerDataBR($('#previsao_entrega').value) : null,
         projeto_id: $('#projeto_id').value || null, obs: $('#obs').value.trim() || null };
-      if (!reg.numero || !reg.fornecedor_id || !reg.data) return aviso('Preencha número, fornecedor e data (dd/mm/aaaa).', 'erro');
+      if (!reg.numero || !reg.fornecedor_id) return aviso('Preencha número e fornecedor.', 'erro');
+      if ($('#data').value && !reg.data) return aviso('Data em formato inválido (dd/mm/aaaa).', 'erro');
       if (reg.moeda !== 'BRL' && !(reg.ptax > 0)) return aviso('Informe o PTAX do dia da OV (ex.: 5,1500).', 'erro');
       if ($('#previsao_entrega').value && !reg.previsao_entrega) return aviso('Previsão em formato inválido (dd/mm/aaaa).', 'erro');
       if (id) reg.id = id;
@@ -70,32 +75,50 @@
       if (await tentar(() => excluir('ovs', id), 'OV apagada.') !== undefined) location.href = 'ovs.html';
     });
 
-    async function linhaItem(l, empenhos) {
-      const item = itens.find((i) => i.id === l.item_id);
+    const SITUACOES = [['aguardando', 'Aguardando'], ['parcial', 'Parcial'], ['entregue', 'Entregue'], ['cancelado', 'Cancelado']];
+    const num = (n, casas = 2) => (n === null || n === undefined || n === '' ? '' : formatarNumero(n, casas));
+
+    function linhaItem(l, empenhos) {
       const campo = (nome, valor, extra = {}) => h('input', { 'data-c': nome, value: valor ?? '', ...extra });
+      const leitura = (texto, cls = '') => h('td', { class: cls }, texto ?? '');
+      const atraso = l.dias_atraso > 0 ? h('span', { class: 'selo vermelho' }, String(l.dias_atraso)) : '';
       const tr = h('tr', {},
-        h('td', {}, campo('pn', item?.pn, { list: 'pns', size: 14 })),
-        h('td', {}, campo('desc', item?.nomenclatura ?? l.descricao, { size: 24 })),
-        h('td', { class: 'num' }, campo('quantidade', l.quantidade != null ? formatarNumero(l.quantidade, 0) : '', { size: 5, inputmode: 'decimal' })),
-        h('td', { class: 'num' }, campo('preco', l.preco_unit_moeda != null ? formatarNumero(l.preco_unit_moeda, 2) : '', { size: 9, inputmode: 'decimal' })),
-        h('td', { class: 'num' }, campo('impostos', l.impostos_moeda ? formatarNumero(l.impostos_moeda, 2) : '', { size: 7, inputmode: 'decimal' })),
+        h('td', {}, campo('desc', l.nomenclatura, { size: 22 })),
+        h('td', {}, campo('pn', l.pn, { list: 'pns', size: 13 })),
+        h('td', { class: 'num' }, campo('quantidade', num(l.quantidade, 0), { size: 4, inputmode: 'decimal' })),
+        h('td', { class: 'num' }, campo('preco', num(l.preco_unit_moeda), { size: 9, inputmode: 'decimal' })),
+        h('td', { class: 'num' }, campo('total', num(l.total_moeda), { size: 10, inputmode: 'decimal', title: 'Deixe em branco para calcular QT × Cot. unit.' })),
+        h('td', { class: 'num so-estrangeira', 'data-unitbrl': '' }, l.unit_brl != null ? formatarMoeda(l.unit_brl) : ''),
         h('td', { class: 'num', 'data-total': '' }, l.total_brl != null ? formatarMoeda(l.total_brl) : ''),
         h('td', {}, h('select', { 'data-c': 'empenho' }, h('option', { value: '' }, '—'),
-          empenhos.map((e) => h('option', { value: e.empenho_id, selected: e.empenho_id === l.empenho_reservado_id }, `${e.numero} (saldo futuro ${formatarMoeda(e.saldo_futuro)})`)))),
-        h('td', {}, h('select', { 'data-c': 'situacao' }, ['aguardando', 'parcial', 'entregue', 'cancelado'].map((s) => h('option', { value: s, selected: s === (l.situacao || 'aguardando') }, s)))),
+          empenhos.filter((e) => e.situacao === 'ativo' || e.empenho_id === l.empenho_reservado_id)
+            .map((e) => h('option', { value: e.empenho_id, selected: e.empenho_id === l.empenho_reservado_id }, `${e.numero} (saldo futuro ${formatarMoeda(e.saldo_futuro)})`)))),
+        leitura(l.ov_linha_id ? num(l.qtd_entregue, 0) : '', 'num'),
+        leitura(l.notas),
+        leitura(l.valor_notas ? formatarMoeda(l.valor_notas) : '', 'num'),
+        leitura(formatarData(l.data_nota)),
+        leitura(l.ov_linha_id ? formatarMoeda(l.valor_restante) : '', 'num'),
+        leitura(l.ne_utilizada),
+        leitura(l.cps),
         h('td', {}, campo('previsao', formatarData(l.previsao_entrega), { size: 9, placeholder: 'dd/mm/aaaa' })),
+        h('td', { class: 'num' }, atraso),
+        h('td', {}, h('select', { 'data-c': 'situacao' }, SITUACOES.map(([v, t]) => h('option', { value: v, selected: v === (l.situacao || 'aguardando') }, t)))),
+        h('td', {}, campo('obs', l.obs, { size: 22 })),
         h('td', {}, h('div', { class: 'acoes', style: 'margin:0' },
-          h('button', { onclick: () => salvarLinha(l, tr) }, l.id ? 'Salvar' : 'Adicionar'),
-          l.id ? h('button', { class: 'link', onclick: async () => { if (confirm('Apagar este item?') && await tentar(() => excluir('ov_linhas', l.id), 'Item apagado.') !== undefined) carregar(); } }, 'apagar') : null)));
+          h('button', { onclick: () => salvarLinha(l, tr) }, l.ov_linha_id ? 'Salvar' : 'Adicionar'),
+          l.ov_linha_id ? h('button', { class: 'link', onclick: async () => { if (confirm('Apagar este item?') && await tentar(() => excluir('ov_linhas', l.ov_linha_id), 'Item apagado.') !== undefined) carregar(); } }, 'apagar') : null)));
       const v = (c) => tr.querySelector(`[data-c="${c}"]`).value;
       const recalcular = () => {
-        const t = totalLinhaOV({ quantidade: lerNumeroBR(v('quantidade')), preco_unit_moeda: lerNumeroBR(v('preco')), impostos_moeda: lerNumeroBR(v('impostos')) || 0, ptax: ov.ptax, moeda: ov.moeda });
+        const taxa = ov.moeda === 'BRL' ? 1 : ov.ptax;
+        const unit = lerNumeroBR(v('preco'));
+        tr.querySelector('[data-unitbrl]').textContent = unit !== null && taxa ? formatarMoeda(Math.round(unit * taxa * 100) / 100) : '';
+        const t = totalLinhaOV({ quantidade: lerNumeroBR(v('quantidade')), preco_unit_moeda: unit, total_moeda: v('total').trim() ? lerNumeroBR(v('total')) : null, ptax: ov.ptax, moeda: ov.moeda });
         tr.querySelector('[data-total]').textContent = t === null || Number.isNaN(t) ? '' : formatarMoeda(t);
       };
-      for (const c of ['quantidade', 'preco', 'impostos']) tr.querySelector(`[data-c="${c}"]`).addEventListener('input', recalcular);
+      for (const c of ['quantidade', 'preco', 'total']) tr.querySelector(`[data-c="${c}"]`).addEventListener('input', recalcular);
       tr.querySelector('[data-c="pn"]').addEventListener('change', () => {
         const achado = itens.find((i) => i.pn.toUpperCase() === v('pn').trim().toUpperCase());
-        if (achado) tr.querySelector('[data-c="desc"]').value = achado.nomenclatura;
+        if (achado && !v('desc').trim()) tr.querySelector('[data-c="desc"]').value = achado.nomenclatura;
       });
       return tr;
     }
@@ -115,13 +138,14 @@
         item_id = item.id;
       }
       const reg = { ov_id: id, item_id, descricao: item_id ? null : desc || null, quantidade: lerNumeroBR(v('quantidade')),
-        preco_unit_moeda: lerNumeroBR(v('preco')), impostos_moeda: lerNumeroBR(v('impostos')) || 0,
-        empenho_reservado_id: v('empenho') || null, situacao: v('situacao'),
+        preco_unit_moeda: lerNumeroBR(v('preco')), total_moeda: v('total') ? lerNumeroBR(v('total')) : null,
+        empenho_reservado_id: v('empenho') || null, situacao: v('situacao'), obs: v('obs') || null,
         previsao_entrega: v('previsao') ? lerDataBR(v('previsao')) : null };
-      if (!item_id && !reg.descricao) return aviso('Informe o PN ou a descrição.', 'erro');
-      if (!(reg.quantidade > 0) || reg.preco_unit_moeda === null) return aviso('Informe quantidade e preço unitário (ex.: 1.234,56).', 'erro');
+      if (!item_id && !reg.descricao) return aviso('Informe o PN ou a nomenclatura.', 'erro');
+      if (!(reg.quantidade > 0) || reg.preco_unit_moeda === null) return aviso('Informe QT e cotação unitária (ex.: 1.234,56).', 'erro');
+      if (v('total') && reg.total_moeda === null) return aviso('Total em formato inválido (ex.: 1.234,56).', 'erro');
       if (v('previsao') && !reg.previsao_entrega) return aviso('Previsão em formato inválido (dd/mm/aaaa).', 'erro');
-      if (l.id) reg.id = l.id;
+      if (l.ov_linha_id) reg.id = l.ov_linha_id;
       if (await tentar(() => salvar('ov_linhas', reg), 'Item salvo.')) carregar();
     }
 
@@ -133,13 +157,19 @@
       $('#data').value = formatarData(ov.data); $('#previsao_entrega').value = formatarData(ov.previsao_entrega);
       $('#ptax').value = ov.ptax ? formatarNumero(ov.ptax, 4) : ''; atualizarPTAX();
       $('#itens').hidden = false; $('#apagar').hidden = false;
+      const simbolo = { USD: 'US$', EUR: '€', BRL: 'R$' }[ov.moeda];
+      document.querySelectorAll('[data-moeda]').forEach((th) => { th.textContent = `${th.textContent.replace(/ \(.*\)$/, '')} (${simbolo})`; });
+      document.querySelector('table.planilha').classList.toggle('moeda-real', ov.moeda === 'BRL');
       $('#pns').replaceChildren(...itens.map((i) => h('option', { value: i.pn }, i.nomenclatura)));
       const [linhas, empenhos] = await Promise.all([
-        listar('ov_linhas', { filtros: { ov_id: id }, ordem: 'criado_em' }),
-        listar('v_empenho_saldo', { filtros: { fornecedor_id: ov.fornecedor_id, situacao: 'ativo' }, ordem: 'numero' })]);
-      const trs = [];
-      for (const l of [...linhas, {}]) trs.push(await linhaItem(l, empenhos));
-      $('#linhas').replaceChildren(...trs);
+        listar('v_ov_planilha', { filtros: { ov_id: id }, ordem: 'criado_em' }),
+        listar('v_empenho_saldo', { filtros: { fornecedor_id: ov.fornecedor_id }, ordem: 'numero' })]);
+      $('#linhas').replaceChildren(...[...linhas, {}].map((l) => linhaItem(l, empenhos)));
+      const soma = (c) => linhas.filter((l) => l.situacao !== 'cancelado').reduce((t, l) => t + Number(l[c] || 0), 0);
+      $('#rodape').replaceChildren(h('tr', {},
+        h('th', { colspan: 4 }, 'Total (sem cancelados)'), h('th', { class: 'num' }, num(soma('total_moeda'))),
+        h('th', { class: 'so-estrangeira' }), h('th', { class: 'num' }, formatarMoeda(soma('total_brl'))), h('th', { colspan: 3 }),
+        h('th', { class: 'num' }, formatarMoeda(soma('valor_notas'))), h('th', {}), h('th', { class: 'num' }, formatarMoeda(soma('valor_restante'))), h('th', { colspan: 7 })));
     }
     atualizarPTAX();
     if (id) carregar();

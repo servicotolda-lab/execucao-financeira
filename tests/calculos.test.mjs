@@ -15,3 +15,8 @@ test('somaRateio e situacaoRateio', () => {
   assert.equal(situacaoRateio(1200, [{ valor: 1300 }]), 'excedido');
   assert.equal(situacaoRateio(0.3, [{ valor: 0.1 }, { valor: 0.2 }]), 'completo');
 });
+
+test('totalLinhaOV usa o Total na moeda quando informado (como na planilha)', () => {
+  assert.equal(totalLinhaOV({ quantidade: 66, preco_unit_moeda: 50.97, total_moeda: 106.18, ptax: 5.18, moeda: 'USD' }), 550.01);
+  assert.equal(totalLinhaOV({ quantidade: 2, preco_unit_moeda: 10, total_moeda: null, ptax: 5, moeda: 'USD' }), 100);
+});

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Importar planilha — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>Importar planilha "Execução financeira"</h1>
+    <div class="cartao">
+      <p class="ajuda">No Google Planilhas: <strong>Arquivo → Fazer download → Microsoft Excel (.xlsx)</strong>. Depois escolha o arquivo aqui. Nada é gravado antes de você conferir a prévia e clicar em Importar.</p>
+      <p class="ajuda">São lidas as abas de pedidos (2023, 2024, 2025, 2026, PMGA…) e a aba "Controle de CP". Os empenhos já cadastrados não são duplicados.</p>
+      <input type="file" id="arquivo" accept=".xlsx">
+    </div>
+    <div id="previa"></div>
+  </main>
+  <script type="module">
+    import * as XLSX from 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm';
+    import { exigirLogin, listar } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $, aviso } from './js/ui.js';
+    import { formatarMoeda } from './js/formato.js';
+    import { lerPlanilha } from './js/importar.js';
+    import { executarImportacao, jaImportado } from './js/importar-executar.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('cadastros', perfil);
+    if (perfil.papel !== 'admin') { document.querySelector('main').replaceChildren(h('p', { class: 'vazio' }, 'Somente o administrador importa a planilha.')); throw new Error('não admin'); }
+
+    $('#arquivo').addEventListener('change', async () => {
+      const arq = $('#arquivo').files[0];
+      if (!arq) return;
+      const livro = XLSX.read(await arq.arrayBuffer(), { cellDates: true });
+      const abas = Object.fromEntries(livro.SheetNames.map((n) => [n, XLSX.utils.sheet_to_json(livro.Sheets[n], { header: 1, raw: true, defval: '' })]));
+      const lista = await listar('empenhos', { select: 'numero, natureza, fornecedores(nome_curto)' });
+      const empenhos = Object.fromEntries(lista.map((e) => [e.numero, { fornecedor: e.fornecedores?.nome_curto, natureza: e.natureza }]));
+      const leitura = lerPlanilha(abas, { empenhos });
+      const totalNotas = leitura.notas.filter((n) => n.valor > 0).reduce((t, n) => t + n.valor, 0);
+      const repetida = await jaImportado();
+      $('#previa').replaceChildren(
+        h('h2', {}, 'Prévia'),
+        h('div', { class: 'tabela-rolagem' }, h('table', {},
+          h('thead', {}, h('tr', {}, ['Aba', 'OVs', 'Itens', 'Total R$ na planilha'].map((t, i) => h('th', { class: i ? 'num' : '' }, t)))),
+          h('tbody', {}, Object.entries(leitura.resumo).map(([aba, r]) => h('tr', {}, h('td', {}, aba), h('td', { class: 'num' }, r.ovs),
+            h('td', { class: 'num' }, r.linhas), h('td', { class: 'num' }, formatarMoeda(r.totalPlanilha))))))),
+        h('div', { class: 'numeros', style: 'margin-top:12px' },
+          h('div', { class: 'numero' }, h('span', {}, 'Notas fiscais'), h('strong', {}, leitura.notas.filter((n) => n.valor > 0).length), h('span', {}, formatarMoeda(totalNotas))),
+          h('div', { class: 'numero' }, h('span', {}, 'CPs'), h('strong', {}, leitura.cps.length)),
+          h('div', { class: 'numero' }, h('span', {}, 'Pendências para corrigir depois'), h('strong', {}, leitura.problemas.length))),
+        h('h2', {}, 'Pendências'),
+        h('p', { class: 'ajuda' }, 'O que a planilha não deixa ler com certeza. Entra assim mesmo, e você corrige nas telas do sistema.'),
+        h('div', { class: 'cartao' }, leitura.problemas.length ? h('ul', {}, leitura.problemas.map((p) => h('li', {}, p))) : 'Nenhuma.'),
+        repetida ? h('p', { class: 'negativo' }, 'A planilha já foi importada antes. Importar de novo duplicaria as OVs e notas.') : null,
+        h('div', { class: 'acoes' }, h('button', { id: 'importar', disabled: repetida, onclick: async (ev) => {
+          ev.target.disabled = true;
+          const status = h('p', { class: 'ajuda' }, 'Importando…');
+          $('#previa').append(status);
+          try {
+            const r = await executarImportacao(leitura, (m) => { status.textContent = m; });
+            status.textContent = `Pronto: ${r.ovs} OVs, ${r.notas} notas, ${r.cps} CPs e ${r.itens} itens novos.`;
+            if (r.avisos.length) $('#previa').append(h('div', { class: 'cartao' }, h('strong', {}, 'Avisos da gravação'), h('ul', {}, r.avisos.map((a) => h('li', {}, a)))));
+            aviso('Importação concluída.');
+          } catch (e) { status.textContent = `Parou com erro: ${e.message}`; aviso(e.message, 'erro'); }
+        } }, 'Importar')));
+    });
+  </script>
+</body>
+</html>

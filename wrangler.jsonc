@@ -1,0 +1,7 @@
+{
+  // Publicação no Cloudflare (Workers com arquivos estáticos): o site fica na pasta "site".
+  "name": "execucao-financeira",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "assets": { "directory": "./site" }
+}

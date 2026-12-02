@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Empenho — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <p><a href="empenhos.html">← Empenhos</a></p>
+    <h1 id="titulo">Novo empenho</h1>
+    <div class="cartao">
+      <div class="grade">
+        <label>Número da NE * <input id="numero" placeholder="2026NE000985"></label>
+        <label>Data * <input id="data" placeholder="dd/mm/aaaa"></label>
+        <label>Tipo <select id="tipo"><option value="global">Global (entrega parcial)</option><option value="ordinario">Ordinário (entrega total)</option><option value="estimativo">Estimativo</option></select></label>
+        <label>Natureza da despesa * <input id="natureza" list="naturezas" placeholder="339030"></label>
+        <label>Subelemento <input id="subelemento" placeholder="32"></label>
+        <label>Valor do empenho (R$) * <input id="valor_inicial" inputmode="decimal"></label>
+        <label>Fornecedor * <select id="fornecedor_id"></select></label>
+        <label>Contrato <select id="contrato_id"></select></label>
+        <label>Projeto / evento <select id="projeto_id"></select></label>
+        <label>Código da modalidade <input id="codigo_modalidade" placeholder="96"></label>
+        <label>Documento de origem <input id="doc_origem" placeholder="SE 80/2024"></label>
+        <label>Situação <select id="situacao"><option value="ativo">Ativo</option><option value="encerrado">Encerrado</option><option value="anulado">Anulado</option></select></label>
+        <label style="grid-column:1/-1">Finalidade / uso combinado <input id="finalidade" placeholder="Ex.: só Módulo 01; usar junto com 2025NE002943"></label>
+        <label style="grid-column:1/-1">Observação <textarea id="obs"></textarea></label>
+      </div>
+      <datalist id="naturezas"><option value="339030">Material</option><option value="339039">Serviço</option><option value="449052">Material permanente</option></datalist>
+      <div class="acoes"><button id="salvar">Salvar empenho</button></div>
+    </div>
+    <div id="detalhes" hidden>
+      <h2>Saldo explicado</h2>
+      <div class="numeros" id="numeros"></div>
+      <div class="tabela-rolagem" style="margin-top:10px" id="linhas"></div>
+
+      <h2>De onde vem o dinheiro (células de crédito)</h2>
+      <div class="tabela-rolagem" id="celulas"></div>
+      <div class="barra" style="margin-top:8px">
+        <label style="flex:1">Ligar a um crédito <select id="nova-celula"></select></label>
+        <label>Valor (R$) <input id="valor-celula" inputmode="decimal"></label>
+        <button id="ligar">Ligar</button>
+      </div>
+
+      <h2>Reforços e anulações</h2>
+      <div class="tabela-rolagem" id="lancamentos"></div>
+      <div class="barra" style="margin-top:8px">
+        <label>Tipo <select id="lanc-tipo"><option value="reforco">Reforço</option><option value="anulacao">Anulação</option></select></label>
+        <label>Valor (R$) <input id="lanc-valor" inputmode="decimal"></label>
+        <label>Data <input id="lanc-data" placeholder="dd/mm/aaaa"></label>
+        <label style="flex:1">Motivo * <input id="lanc-motivo"></label>
+        <button id="lancar">Lançar</button>
+      </div>
+    </div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar, buscar, salvar, excluir, sb } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $, aviso, tentar, classeValor } from './js/ui.js';
+    import { formatarMoeda, formatarData, lerNumeroBR, lerDataBR, formatarNumero } from './js/formato.js';
+    import { explicarSaldo } from './js/saldo.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('empenhos', perfil);
+    let id = new URLSearchParams(location.search).get('id');
+    const R = (v) => formatarMoeda(v);
+    const [fornecedores, contratos, projetos] = await Promise.all([
+      listar('fornecedores', { ordem: 'nome_curto' }), listar('contratos', { ordem: 'numero' }), listar('projetos', { ordem: 'nome' })]);
+    const opcoes = (sel, itens, rot, vazio) => $(sel).replaceChildren(h('option', { value: '' }, vazio), ...itens.map((i) => h('option', { value: i.id }, rot(i))));
+    opcoes('#fornecedor_id', fornecedores, (f) => f.nome_curto, '— escolha —');
+    opcoes('#projeto_id', projetos, (p) => p.nome, '— nenhum —');
+    const filtrarContratos = () => opcoes('#contrato_id', contratos.filter((c) => c.fornecedor_id === $('#fornecedor_id').value), (c) => c.numero, '— nenhum —');
+    $('#fornecedor_id').addEventListener('change', filtrarContratos); filtrarContratos();
+
+    const CAMPOS = ['numero', 'tipo', 'natureza', 'subelemento', 'fornecedor_id', 'contrato_id', 'projeto_id', 'codigo_modalidade', 'doc_origem', 'situacao', 'finalidade', 'obs'];
+    async function carregarDados() {
+      const e = await buscar('empenhos', id);
+      if (!e) { aviso('Empenho não encontrado.', 'erro'); return; }
+      $('#titulo').textContent = `Empenho ${e.numero}`;
+      for (const c of CAMPOS) { if (c === 'contrato_id') filtrarContratos(); $('#' + c).value = e[c] ?? ''; }
+      $('#data').value = formatarData(e.data); $('#valor_inicial').value = formatarNumero(e.valor_inicial);
+      $('#detalhes').hidden = false;
+      await carregarDetalhes(e);
+    }
+
+    $('#salvar').addEventListener('click', async () => {
+      const reg = Object.fromEntries(CAMPOS.map((c) => [c, $('#' + c).value.trim() || null]));
+      reg.numero = (reg.numero || '').toUpperCase(); reg.tipo ||= 'global'; reg.situacao ||= 'ativo';
+      reg.data = lerDataBR($('#data').value); reg.valor_inicial = lerNumeroBR($('#valor_inicial').value);
+      if (!/^\d{4}NE\d{6}$/.test(reg.numero)) return aviso('Número da NE no formato AAAANE999999 (ex.: 2026NE000985).', 'erro');
+      if (!reg.data || reg.valor_inicial === null || !reg.fornecedor_id || !/^\d{6}$/.test(reg.natureza || '')) return aviso('Preencha data (dd/mm/aaaa), valor, fornecedor e natureza (6 dígitos).', 'erro');
+      if (id) reg.id = id;
+      const r = await tentar(() => salvar('empenhos', reg), 'Empenho salvo.');
+      if (r && !id) { location.href = `empenho.html?id=${r.id}`; return; }
+      if (r) carregarDados();
+    });
+
+    async function carregarDetalhes(e) {
+      const [ligacoes, celulas, lancamentos, reservasV, linhasOV, rateios] = await Promise.all([
+        listar('empenho_celulas', { filtros: { empenho_id: id } }),
+        listar('v_celula_saldo', { ordem: 'recebido_em', asc: false }),
+        listar('empenho_lancamentos', { filtros: { empenho_id: id }, ordem: 'data' }),
+        listar('v_ov_linha_reserva', { filtros: { empenho_id: id } }),
+        listar('ov_linhas', { select: 'id, descricao, quantidade, situacao, ovs(id, numero), itens(pn, nomenclatura)', filtros: { empenho_reservado_id: id } }),
+        listar('nota_rateios', { select: 'id, valor, notas_fiscais(id, numero, emissao, cps(numero))', filtros: { empenho_id: id } }),
+      ]);
+      const reservaDe = Object.fromEntries(reservasV.map((r) => [r.ov_linha_id, Number(r.reservado)]));
+      const s = explicarSaldo({
+        valor_inicial: e.valor_inicial, lancamentos,
+        rateios: rateios.map((r) => ({ valor: r.valor, nota: r.notas_fiscais?.numero, cp: r.notas_fiscais?.cps?.numero })),
+        reservas: linhasOV.filter((l) => reservaDe[l.id] > 0).map((l) => ({ reservado: reservaDe[l.id],
+          descricao: `OV ${l.ovs?.numero} — ${l.itens ? `${l.itens.pn} ${l.itens.nomenclatura}` : l.descricao} (${l.situacao})` })),
+      });
+      $('#numeros').replaceChildren(...[['Valor do empenho', s.valor_atual], ['Pago', s.pago], ['Reservado', s.reservado], ['Saldo real', s.saldo_real], ['Saldo futuro', s.saldo_futuro]]
+        .map(([t, v]) => h('div', { class: 'numero' }, h('span', {}, t), h('strong', { class: classeValor(v) }, R(v)))));
+      $('#linhas').replaceChildren(h('table', {}, h('tbody', {}, s.linhas.map((l) => h('tr', {}, h('td', {}, l.texto), h('td', { class: `num ${classeValor(l.valor)}` }, R(l.valor)))))));
+
+      const rotCel = (c) => `${c.origem || 'sem origem'} · PTRES ${c.ptres} (AO ${c.acao}) · fonte ${c.fonte} · ${c.natureza}${c.pi ? ' · PI ' + c.pi : ''}`;
+      const celPorId = Object.fromEntries(celulas.map((c) => [c.celula_id, c]));
+      $('#celulas').replaceChildren(ligacoes.length ? h('table', {}, h('tbody', {}, ligacoes.map((l) => h('tr', {},
+        h('td', {}, rotCel(celPorId[l.celula_id] || {})), h('td', { class: 'num' }, R(l.valor)),
+        h('td', {}, h('button', { class: 'link', onclick: async () => { if (await tentar(() => excluir('empenho_celulas', l.id), 'Ligação removida.') !== undefined) carregarDados(); } }, 'remover'))))))
+        : h('div', { class: 'vazio' }, 'Ainda não ligado a nenhum crédito — ligue para saber a origem do dinheiro.'));
+      $('#nova-celula').replaceChildren(h('option', { value: '' }, '— escolha o crédito —'),
+        ...celulas.map((c) => h('option', { value: c.celula_id }, `${rotCel(c)} — disponível ${R(c.disponivel)}`)));
+
+      $('#lancamentos').replaceChildren(lancamentos.length ? h('table', {}, h('tbody', {}, lancamentos.map((l) => h('tr', {},
+        h('td', {}, formatarData(l.data)), h('td', {}, l.tipo === 'reforco' ? 'Reforço' : 'Anulação'), h('td', {}, l.motivo),
+        h('td', { class: 'num' }, R(l.valor)),
+        h('td', {}, h('button', { class: 'link', onclick: async () => { if (confirm('Apagar este lançamento?') && await tentar(() => excluir('empenho_lancamentos', l.id), 'Apagado.') !== undefined) carregarDados(); } }, 'apagar'))))))
+        : h('div', { class: 'vazio' }, 'Nenhum reforço ou anulação.'));
+    }
+
+    $('#ligar').addEventListener('click', async () => {
+      const reg = { empenho_id: id, celula_id: $('#nova-celula').value, valor: lerNumeroBR($('#valor-celula').value) };
+      if (!reg.celula_id || !reg.valor) return aviso('Escolha o crédito e informe o valor.', 'erro');
+      if (await tentar(() => salvar('empenho_celulas', reg), 'Crédito ligado.')) { $('#valor-celula').value = ''; carregarDados(); }
+    });
+    $('#lancar').addEventListener('click', async () => {
+      const reg = { empenho_id: id, tipo: $('#lanc-tipo').value, valor: lerNumeroBR($('#lanc-valor').value),
+        data: $('#lanc-data').value ? lerDataBR($('#lanc-data').value) : undefined, motivo: $('#lanc-motivo').value.trim() };
+      if (!reg.valor || !reg.motivo) return aviso('Informe valor e motivo.', 'erro');
+      if (reg.data === null) return aviso('Data em formato inválido (dd/mm/aaaa).', 'erro');
+      if (reg.data === undefined) delete reg.data;
+      if (await tentar(() => salvar('empenho_lancamentos', reg), 'Lançado.')) { for (const i of ['lanc-valor', 'lanc-data', 'lanc-motivo']) $('#' + i).value = ''; carregarDados(); }
+    });
+    if (id) carregarDados();
+  </script>
+</body>
+</html>

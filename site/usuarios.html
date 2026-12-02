@@ -59,7 +59,7 @@
             h('button', { class: 'secundario', onclick: () => {
               const senha = prompt(`Nova senha para ${u.nome} (mínimo 8 caracteres):`);
               if (senha) acao({ acao: 'redefinir_senha', id: u.id, senha }, 'Senha redefinida.');
-            } }, 'Nova senha')))))))));
+            } }, 'Nova senha'))))))));
     }
 
     $('#criar').addEventListener('click', async () => {

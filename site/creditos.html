@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Créditos — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>Créditos (células de crédito)</h1>
+    <p class="ajuda">Cada crédito que chega para a UGR. Informe a origem para saber de onde vem cada real.</p>
+    <div class="numeros" id="origens"></div>
+    <div class="cartao">
+      <strong id="titulo-form">Novo crédito</strong>
+      <label style="margin-top:8px">Atalho: cole aqui a linha do SIAFI (consulta >CONRAZAO, conta 622110000)
+        <input id="colar" placeholder="N 1 236885 3050000144 339030 785900 P3MACI001L0 600.000,00 C"></label>
+      <div class="grade" style="margin-top:10px">
+        <label>PTRES * <select id="ptres"></select></label>
+        <label>Fonte (10 dígitos) * <input id="fonte"></label>
+        <label>Natureza * <input id="natureza" list="naturezas" placeholder="339030"></label>
+        <label>UGR * <input id="ugr" value="785900"></label>
+        <label>Plano interno (PI) <input id="pi"></label>
+        <label>Valor recebido (R$) * <input id="valor" inputmode="decimal"></label>
+        <label>Recebido em <input id="recebido_em" placeholder="dd/mm/aaaa"></label>
+        <label>Origem do recurso <select id="origem_id"></select></label>
+        <label style="grid-column:1/-1">Observação <input id="obs"></label>
+      </div>
+      <datalist id="naturezas"><option value="339030">Material</option><option value="339039">Serviço</option><option value="449052">Material permanente</option></datalist>
+      <p class="ajuda" id="sugestao"></p>
+      <div class="acoes"><button id="salvar">Salvar crédito</button><button id="cancelar" class="secundario">Limpar</button><button id="apagar" class="perigo" hidden>Apagar</button></div>
+    </div>
+    <h2>Por PTRES</h2>
+    <div class="tabela-rolagem" id="por-ptres"></div>
+    <h2>Todos os créditos</h2>
+    <div class="tabela-rolagem" id="lista"></div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar, salvar, excluir, chamar } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $, aviso, tentar, classeValor } from './js/ui.js';
+    import { formatarMoeda, formatarData, lerNumeroBR, lerDataBR, formatarNumero } from './js/formato.js';
+    import { lerLinhaContaCorrente } from './js/siafi.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('creditos', perfil);
+    const ptres = await listar('ptres', { ordem: 'codigo' });
+    const origens = await listar('origens', { ordem: 'nome' });
+    $('#ptres').append(h('option', { value: '' }, '— escolha —'), ...ptres.map((p) => h('option', { value: p.codigo }, `${p.codigo} — AO ${p.acao} — ${p.descricao}`)));
+    $('#origem_id').append(h('option', { value: '' }, '— não informada —'), ...origens.map((o) => h('option', { value: o.id }, o.nome)));
+    let editando = null;
+    const R = (v) => formatarMoeda(v);
+
+    function limpar() {
+      editando = null; $('#titulo-form').textContent = 'Novo crédito'; $('#apagar').hidden = true;
+      for (const id of ['colar', 'fonte', 'natureza', 'pi', 'valor', 'recebido_em', 'obs']) $('#' + id).value = '';
+      $('#ugr').value = '785900'; $('#ptres').value = ''; $('#origem_id').value = ''; $('#sugestao').textContent = '';
+    }
+    function preencher(c) {
+      editando = c.celula_id || c.id; $('#titulo-form').textContent = 'Editando crédito'; $('#apagar').hidden = false;
+      $('#ptres').value = c.ptres; $('#fonte').value = c.fonte; $('#natureza').value = c.natureza; $('#ugr').value = c.ugr;
+      $('#pi').value = c.pi || ''; $('#valor').value = formatarNumero(c.recebido ?? c.valor);
+      $('#recebido_em').value = formatarData(c.recebido_em); $('#origem_id').value = c.origem_id || ''; $('#obs').value = c.obs || '';
+      scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    async function sugerir() {
+      if ($('#origem_id').value || !$('#ptres').value || !/^\d{10}$/.test($('#fonte').value)) return;
+      const id = await chamar('fn_sugerir_origem', { p_ptres: $('#ptres').value, p_fonte: $('#fonte').value, p_pi: $('#pi').value || null }).catch(() => null);
+      const o = origens.find((x) => x.id === id);
+      if (o) { $('#origem_id').value = o.id; $('#sugestao').textContent = `Origem sugerida: ${o.nome} (mesmo PTRES, fonte e PI de um crédito anterior). Confira.`; }
+    }
+    $('#colar').addEventListener('input', () => {
+      const l = lerLinhaContaCorrente($('#colar').value);
+      if (!l) return;
+      $('#ptres').value = l.ptres; $('#fonte').value = l.fonte; $('#natureza').value = l.natureza;
+      $('#ugr').value = l.ugr; $('#pi').value = l.pi; $('#valor').value = formatarNumero(l.valor);
+      if (!ptres.some((p) => p.codigo === l.ptres)) aviso(`PTRES ${l.ptres} não está no cadastro. Cadastre em Cadastros → PTRES.`, 'erro');
+      sugerir();
+    });
+    for (const id of ['ptres', 'fonte', 'pi']) $('#' + id).addEventListener('change', sugerir);
+    $('#cancelar').addEventListener('click', limpar);
+    $('#apagar').addEventListener('click', async () => {
+      if (!confirm('Apagar este crédito?')) return;
+      if (await tentar(() => excluir('celulas_credito', editando), 'Apagado.') !== undefined) { limpar(); carregar(); }
+    });
+    $('#salvar').addEventListener('click', async () => {
+      const reg = {
+        ptres: $('#ptres').value, fonte: $('#fonte').value.trim(), natureza: $('#natureza').value.trim(), ugr: $('#ugr').value.trim(),
+        pi: $('#pi').value.trim().toUpperCase() || null, valor: lerNumeroBR($('#valor').value),
+        recebido_em: $('#recebido_em').value ? lerDataBR($('#recebido_em').value) : null,
+        origem_id: $('#origem_id').value || null, obs: $('#obs').value.trim() || null,
+      };
+      if (!reg.ptres || !/^\d{10}$/.test(reg.fonte) || !/^\d{6}$/.test(reg.natureza) || !/^\d{6}$/.test(reg.ugr) || reg.valor === null)
+        return aviso('Confira PTRES, fonte (10 dígitos), natureza (6), UGR (6) e valor.', 'erro');
+      if ($('#recebido_em').value && !reg.recebido_em) return aviso('Data em formato inválido (use dd/mm/aaaa).', 'erro');
+      if (editando) reg.id = editando;
+      if (await tentar(() => salvar('celulas_credito', reg), 'Crédito salvo.')) { limpar(); carregar(); }
+    });
+
+    async function carregar() {
+      const [porOrigem, porPtres, celulas] = await Promise.all([
+        listar('v_saldo_por_origem', { ordem: 'origem' }), listar('v_saldo_por_ptres', { ordem: 'ptres' }),
+        listar('v_celula_saldo', { ordem: 'recebido_em', asc: false })]);
+      $('#origens').replaceChildren(...porOrigem.map((o) => h('div', { class: 'numero' },
+        h('span', {}, o.origem), h('strong', {}, R(o.recebido)),
+        h('span', {}, `Empenhado ${R(o.empenhado)} · Pago ${R(o.pago)}`),
+        h('span', { class: classeValor(o.disponivel) }, `Disponível para empenhar ${R(o.disponivel)}`))));
+      const cab = (cols) => h('thead', {}, h('tr', {}, cols.map(([t, n]) => h('th', { class: n ? 'num' : '' }, t))));
+      $('#por-ptres').replaceChildren(porPtres.length ? h('table', {}, cab([['PTRES'], ['Ação'], ['Descrição'], ['Recebido', 1], ['Empenhado', 1], ['Disponível', 1], ['Reservado', 1], ['Pago', 1]]),
+        h('tbody', {}, porPtres.map((p) => h('tr', {}, h('td', {}, p.ptres), h('td', {}, p.acao), h('td', {}, p.descricao),
+          ...['recebido', 'empenhado', 'disponivel', 'reservado', 'pago'].map((k) => h('td', { class: `num ${classeValor(p[k])}` }, R(p[k]))))))) : h('div', { class: 'vazio' }, 'Nenhum crédito lançado.'));
+      $('#lista').replaceChildren(celulas.length ? h('table', {}, cab([['Origem'], ['PTRES'], ['AO'], ['Fonte'], ['Natureza'], ['UGR'], ['PI'], ['Recebido em'], ['Recebido', 1], ['Empenhado', 1], ['Disponível', 1], ['Pago', 1]]),
+        h('tbody', {}, celulas.map((c) => h('tr', { class: 'clicavel', onclick: async () => preencher({ ...c, ...(await listar('celulas_credito', { filtros: { id: c.celula_id } }))[0] }) },
+          h('td', {}, c.origem || h('span', { class: 'selo amarelo' }, 'sem origem')), h('td', {}, c.ptres), h('td', {}, c.acao), h('td', {}, c.fonte),
+          h('td', {}, c.natureza), h('td', {}, c.ugr), h('td', {}, c.pi || ''), h('td', {}, formatarData(c.recebido_em)),
+          ...['recebido', 'empenhado', 'disponivel', 'pago'].map((k) => h('td', { class: `num ${classeValor(c[k])}` }, R(c[k]))))))) : h('div', { class: 'vazio' }, 'Nenhum crédito lançado.'));
+    }
+    carregar();
+  </script>
+</body>
+</html>

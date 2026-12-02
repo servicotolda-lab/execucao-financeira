@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Empenhos — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>Empenhos</h1>
+    <div class="numeros" id="totais"></div>
+    <div class="barra" style="margin-top:12px">
+      <label>Buscar número <input id="busca" placeholder="2025NE002943"></label>
+      <label>Fornecedor <select id="fornecedor"><option value="">Todos</option></select></label>
+      <label>Situação <select id="situacao"><option value="ativo">Ativos</option><option value="">Todos</option><option value="encerrado">Encerrados</option><option value="anulado">Anulados</option></select></label>
+      <button onclick="location.href='empenho.html'">Novo empenho</button>
+    </div>
+    <p class="ajuda">Saldo real = valor do empenho − pago. Saldo futuro = saldo real − reservado em OVs ainda não entregues. Valores negativos aparecem em vermelho.</p>
+    <div class="tabela-rolagem" id="lista"></div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $, classeValor } from './js/ui.js';
+    import { formatarMoeda, formatarData } from './js/formato.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('empenhos', perfil);
+    const fornecedores = await listar('fornecedores', { ordem: 'nome_curto' });
+    const nomeF = Object.fromEntries(fornecedores.map((f) => [f.id, f.nome_curto]));
+    $('#fornecedor').append(...fornecedores.map((f) => h('option', { value: f.id }, f.nome_curto)));
+    const todos = await listar('v_empenho_saldo', { ordem: 'numero' });
+    const NAT = { '339030': 'Material', '339039': 'Serviço', '449052': 'Permanente' };
+
+    function desenhar() {
+      const busca = $('#busca').value.trim().toUpperCase();
+      const lista = todos.filter((e) => (!busca || e.numero.includes(busca)) && (!$('#fornecedor').value || e.fornecedor_id === $('#fornecedor').value)
+        && (!$('#situacao').value || e.situacao === $('#situacao').value));
+      const soma = (k) => lista.reduce((s, e) => s + Number(e[k]), 0);
+      $('#totais').replaceChildren(...[['Valor dos empenhos', 'valor_atual'], ['Pago', 'pago'], ['Reservado', 'reservado'], ['Saldo real', 'saldo_real'], ['Saldo futuro', 'saldo_futuro']]
+        .map(([t, k]) => h('div', { class: 'numero' }, h('span', {}, t), h('strong', { class: classeValor(soma(k)) }, formatarMoeda(soma(k))))));
+      if (!lista.length) return $('#lista').replaceChildren(h('div', { class: 'vazio' }, 'Nenhum empenho encontrado.'));
+      $('#lista').replaceChildren(h('table', {},
+        h('thead', {}, h('tr', {}, ['Número', 'Data', 'Fornecedor', 'Natureza', 'Finalidade', 'Valor', 'Pago', 'Reservado', 'Saldo real', 'Saldo futuro']
+          .map((t, i) => h('th', { class: i >= 5 ? 'num' : '' }, t)))),
+        h('tbody', {}, lista.map((e) => h('tr', { class: 'clicavel', onclick: () => location.href = `empenho.html?id=${e.empenho_id}` },
+          h('td', {}, e.numero, e.situacao !== 'ativo' ? h('span', { class: 'selo', style: 'margin-left:6px' }, e.situacao) : null),
+          h('td', {}, formatarData(e.data)), h('td', {}, nomeF[e.fornecedor_id] || ''), h('td', {}, NAT[e.natureza] || e.natureza),
+          h('td', {}, e.finalidade || ''),
+          ...['valor_atual', 'pago', 'reservado', 'saldo_real', 'saldo_futuro'].map((k) => h('td', { class: `num ${classeValor(e[k])}` }, formatarMoeda(e[k]))))))));
+    }
+    for (const id of ['busca', 'fornecedor', 'situacao']) $('#' + id).addEventListener('input', desenhar);
+    desenhar();
+  </script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+:root {
+  --azul: #0b2a4a; --azul-claro: #e8eef5; --linha: #d5dde6; --texto: #1d2733; --suave: #5b6b7c;
+  --verde: #1f7a4d; --vermelho: #b42318; --amarelo: #a15c07; --fundo: #f5f7fa;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--texto);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fundo); font-size: 15px; }
+.topo { background: var(--azul); color: #fff; display: flex; align-items: center; gap: 24px; padding: 10px 20px; flex-wrap: wrap; }
+.marca { font-weight: 700; display: flex; flex-direction: column; line-height: 1.1; }
+.marca small { font-weight: 400; opacity: .7; font-size: 12px; }
+.topo nav { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+.topo nav a { color: #cfdbe8; text-decoration: none; padding: 6px 10px; border-radius: 6px; }
+.topo nav a:hover, .topo nav a.ativo { background: rgba(255,255,255,.14); color: #fff; }
+.usuario { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+.usuario .link { color: #cfdbe8; }
+main { max-width: 1280px; margin: 0 auto; padding: 20px; }
+h1 { font-size: 22px; margin: 4px 0 16px; }
+h2 { font-size: 17px; margin: 24px 0 10px; }
+.cartao { background: #fff; border: 1px solid var(--linha); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.numero { background: #fff; border: 1px solid var(--linha); border-radius: 10px; padding: 12px 14px; }
+.numero span { display: block; color: var(--suave); font-size: 13px; }
+.numero strong { font-size: 20px; }
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--linha); text-align: left; vertical-align: top; }
+th { background: var(--azul-claro); font-size: 13px; color: var(--suave); font-weight: 600; position: sticky; top: 0; }
+td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+tr.clicavel { cursor: pointer; } tr.clicavel:hover td { background: #f3f7fb; }
+.negativo { color: var(--vermelho); font-weight: 600; }
+.tabela-rolagem { overflow-x: auto; border: 1px solid var(--linha); border-radius: 10px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--suave); }
+input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid #b9c5d2; border-radius: 6px; background: #fff; color: var(--texto); }
+input:focus, select:focus, textarea:focus { outline: 2px solid #8fb3d9; border-color: #8fb3d9; }
+textarea { min-height: 60px; }
+button { font: inherit; cursor: pointer; border-radius: 6px; padding: 7px 14px; border: 1px solid var(--azul); background: var(--azul); color: #fff; }
+button.secundario { background: #fff; color: var(--azul); }
+button.perigo { background: #fff; color: var(--vermelho); border-color: var(--vermelho); }
+button.link { background: none; border: none; padding: 0; text-decoration: underline; }
+button:disabled { opacity: .5; cursor: default; }
+.acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+.barra { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
+.selo { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--azul-claro); color: var(--azul); }
+.selo.verde { background: #e3f4ea; color: var(--verde); }
+.selo.vermelho { background: #fdeceb; color: var(--vermelho); }
+.selo.amarelo { background: #fdf1e1; color: var(--amarelo); }
+.abas { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 12px; }
+.abas button { background: #fff; color: var(--azul); }
+.abas button.ativa { background: var(--azul); color: #fff; }
+.aviso { position: fixed; right: 16px; bottom: 16px; padding: 12px 16px; border-radius: 8px; color: #fff; max-width: 420px; box-shadow: 0 4px 14px rgba(0,0,0,.2); z-index: 10; }
+.aviso-ok { background: var(--verde); } .aviso-erro { background: var(--vermelho); }
+.ajuda { color: var(--suave); font-size: 13px; margin: 4px 0 12px; }
+.login { max-width: 380px; margin: 10vh auto; }
+.login h1 { text-align: center; }
+.vazio { color: var(--suave); padding: 16px; text-align: center; }
+@media print { .topo, .acoes, .barra, button { display: none !important; } body { background: #fff; } }

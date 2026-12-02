@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Entrar — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main class="login">
+    <h1>Execução Financeira</h1>
+    <form id="form" class="cartao">
+      <p id="msg" class="ajuda"></p>
+      <label>E-mail <input id="email" type="email" autocomplete="username" required></label>
+      <label style="margin-top:10px">Senha <input id="senha" type="password" autocomplete="current-password" required></label>
+      <div class="acoes"><button id="entrar" type="submit">Entrar</button></div>
+      <p class="ajuda">Não tem acesso? Peça ao administrador do sistema.</p>
+    </form>
+  </main>
+  <script type="module">
+    import { sb, erroPT } from './js/api.js';
+    const msg = document.getElementById('msg');
+    if (new URLSearchParams(location.search).get('motivo') === 'desativado')
+      msg.textContent = 'Acesso desativado. Fale com o administrador.';
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) location.href = 'painel.html';
+    document.getElementById('form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const botao = document.getElementById('entrar');
+      botao.disabled = true; msg.textContent = 'Entrando…';
+      const { error } = await sb.auth.signInWithPassword({
+        email: document.getElementById('email').value.trim(),
+        password: document.getElementById('senha').value,
+      });
+      if (error) { msg.textContent = erroPT(error); botao.disabled = false; return; }
+      location.href = 'painel.html';
+    });
+  </script>
+</body>
+</html>

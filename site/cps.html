@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>CP — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>CP — Comunicação Padronizada</h1>
+    <p class="ajuda">Agrupe as notas que vão juntas para o CeIMRG. A CP só pode ser marcada como enviada quando o rateio de todas as notas fechar.</p>
+    <div class="cartao">
+      <strong id="titulo-form">Nova CP</strong>
+      <div class="grade" style="margin-top:8px">
+        <label>Número * <input id="numero" placeholder="52/2026"></label>
+        <label>NUP (SIGAD) <input id="nup" placeholder="63469.000409/2026-96"></label>
+        <label>Data * <input id="data" placeholder="dd/mm/aaaa"></label>
+        <label>Situação <select id="situacao"><option value="montando">Montando</option><option value="em_assinatura">Certificação em assinatura</option><option value="enviada">Enviada ao CeIMRG</option><option value="paga">Paga</option></select></label>
+        <label style="grid-column:1/-1">Observação <input id="obs"></label>
+      </div>
+      <div class="acoes"><button id="salvar">Salvar CP</button><button id="limpar" class="secundario">Nova</button></div>
+      <div id="notas-cp" hidden>
+        <h2>Notas desta CP</h2>
+        <div class="tabela-rolagem" id="lista-notas"></div>
+        <div class="barra" style="margin-top:8px"><label style="flex:1">Incluir nota sem CP <select id="nota-livre"></select></label><button id="incluir">Incluir</button></div>
+      </div>
+    </div>
+    <div class="tabela-rolagem" id="lista"></div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar, salvar } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $, aviso, tentar } from './js/ui.js';
+    import { formatarMoeda, formatarData, lerDataBR } from './js/formato.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('cps', perfil);
+    let editando = null;
+    const NOME = { montando: 'Montando', em_assinatura: 'Em assinatura', enviada: 'Enviada', paga: 'Paga' };
+    const SELO = { montando: 'amarelo', em_assinatura: 'amarelo', enviada: '', paga: 'verde' };
+
+    function limpar() {
+      editando = null; $('#titulo-form').textContent = 'Nova CP'; $('#notas-cp').hidden = true;
+      for (const i of ['numero', 'nup', 'obs']) $('#' + i).value = '';
+      $('#data').value = formatarData(new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })); $('#situacao').value = 'montando';
+    }
+    async function abrir(cp) {
+      editando = cp; $('#titulo-form').textContent = `CP ${cp.numero}`;
+      for (const i of ['numero', 'nup', 'situacao', 'obs']) $('#' + i).value = cp[i] ?? '';
+      $('#data').value = formatarData(cp.data); $('#notas-cp').hidden = false;
+      const [notas, sit] = await Promise.all([listar('notas_fiscais', { select: 'id, numero, emissao, valor, cp_id, fornecedores(nome_curto)', ordem: 'emissao' }), listar('v_nota_situacao')]);
+      const s = Object.fromEntries(sit.map((x) => [x.nota_id, x.situacao_rateio]));
+      const daCp = notas.filter((n) => n.cp_id === cp.id);
+      $('#lista-notas').replaceChildren(daCp.length ? h('table', {}, h('tbody', {}, daCp.map((n) => h('tr', {},
+        h('td', {}, h('a', { href: `nota.html?id=${n.id}` }, `${n.fornecedores?.nome_curto} · NF ${n.numero}`)), h('td', {}, formatarData(n.emissao)),
+        h('td', { class: 'num' }, formatarMoeda(n.valor)),
+        h('td', {}, h('span', { class: `selo ${s[n.id] === 'completo' ? 'verde' : 'vermelho'}` }, s[n.id] === 'completo' ? 'rateio ok' : 'rateio não fecha')),
+        h('td', {}, h('button', { class: 'link', onclick: async () => { if (await tentar(() => salvar('notas_fiscais', { id: n.id, cp_id: null }), 'Nota retirada.')) abrir(cp); } }, 'retirar')))),
+        h('tr', {}, h('td', {}, h('strong', {}, `Total — ${daCp.length} nota(s)`)), h('td', {}), h('td', { class: 'num' }, h('strong', {}, formatarMoeda(daCp.reduce((t, n) => t + Number(n.valor), 0)))), h('td', {}), h('td', {}))))
+        : h('div', { class: 'vazio' }, 'Nenhuma nota nesta CP.'));
+      $('#nota-livre').replaceChildren(h('option', { value: '' }, '— escolha —'),
+        ...notas.filter((n) => !n.cp_id).map((n) => h('option', { value: n.id }, `${n.fornecedores?.nome_curto} · NF ${n.numero} · ${formatarMoeda(n.valor)}`)));
+      scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    $('#limpar').addEventListener('click', limpar);
+    $('#incluir').addEventListener('click', async () => {
+      if (!$('#nota-livre').value) return;
+      if (await tentar(() => salvar('notas_fiscais', { id: $('#nota-livre').value, cp_id: editando.id }), 'Nota incluída.')) abrir(editando);
+    });
+    $('#salvar').addEventListener('click', async () => {
+      const reg = { numero: $('#numero').value.trim(), nup: $('#nup').value.trim() || null, data: lerDataBR($('#data').value),
+        situacao: $('#situacao').value, obs: $('#obs').value.trim() || null };
+      if (!reg.numero || !reg.data) return aviso('Preencha número e data (dd/mm/aaaa).', 'erro');
+      if (editando) reg.id = editando.id;
+      const r = await tentar(() => salvar('cps', reg), 'CP salva.');
+      if (r) { await carregar(); abrir(r); }
+    });
+    async function carregar() {
+      const cps = await listar('cps', { select: 'id, numero, nup, data, situacao, obs, notas_fiscais(valor)', ordem: 'data', asc: false });
+      $('#lista').replaceChildren(cps.length ? h('table', {},
+        h('thead', {}, h('tr', {}, ['CP', 'NUP', 'Data', 'Situação', 'Notas', 'Total'].map((t, i) => h('th', { class: i >= 4 ? 'num' : '' }, t)))),
+        h('tbody', {}, cps.map((c) => h('tr', { class: 'clicavel', onclick: () => abrir(c) },
+          h('td', {}, c.numero), h('td', {}, c.nup || ''), h('td', {}, formatarData(c.data)),
+          h('td', {}, h('span', { class: `selo ${SELO[c.situacao]}` }, NOME[c.situacao])),
+          h('td', { class: 'num' }, c.notas_fiscais.length), h('td', { class: 'num' }, formatarMoeda(c.notas_fiscais.reduce((t, n) => t + Number(n.valor), 0)))))))
+        : h('div', { class: 'vazio' }, 'Nenhuma CP ainda.'));
+    }
+    limpar(); carregar();
+  </script>
+</body>
+</html>

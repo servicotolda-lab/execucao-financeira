@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Painel — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>Painel</h1>
+    <h2>De onde vem o dinheiro</h2>
+    <div class="numeros" id="origens"></div>
+    <div class="tabela-rolagem" style="margin-top:12px" id="ptres"></div>
+    <h2>Empenhos ativos</h2>
+    <div class="numeros" id="empenhos"></div>
+    <div class="grade" style="margin-top:12px">
+      <div class="cartao"><strong>Entregas atrasadas</strong><div id="atrasos"></div></div>
+      <div class="cartao"><strong>Notas paradas (sem CP há mais de 10 dias)</strong><div id="paradas"></div></div>
+    </div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $, classeValor } from './js/ui.js';
+    import { formatarMoeda, formatarData } from './js/formato.js';
+    import { entregasAtrasadas, notasParadas } from './js/pendencias.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('painel', perfil);
+    const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+    const R = (v) => formatarMoeda(v);
+    const [origens, ptres, empenhos, linhas, notas] = await Promise.all([
+      listar('v_saldo_por_origem', { ordem: 'origem' }), listar('v_saldo_por_ptres', { ordem: 'ptres' }),
+      listar('v_empenho_saldo', { filtros: { situacao: 'ativo' } }),
+      listar('ov_linhas', { select: 'id, situacao, previsao_entrega, descricao, ov_id, ovs(numero, previsao_entrega, fornecedores(nome_curto)), itens(pn, nomenclatura)' }),
+      listar('notas_fiscais', { select: 'id, numero, emissao, valor, cp_id, fornecedores(nome_curto)' })]);
+
+    $('#origens').replaceChildren(...(origens.length ? origens.map((o) => h('div', { class: 'numero' },
+      h('span', {}, o.origem), h('strong', {}, R(o.recebido)),
+      h('span', {}, `Empenhado ${R(o.empenhado)}`), h('span', {}, `Reservado ${R(o.reservado)} · Pago ${R(o.pago)}`),
+      h('span', { class: classeValor(o.disponivel) }, `Disponível p/ empenhar ${R(o.disponivel)}`)))
+      : [h('div', { class: 'vazio' }, 'Nenhum crédito lançado. Comece em Créditos.')]));
+    if (ptres.length) $('#ptres').replaceChildren(h('table', {},
+      h('thead', {}, h('tr', {}, ['PTRES', 'Ação', 'Descrição', 'Recebido', 'Empenhado', 'Reservado', 'Pago'].map((t, i) => h('th', { class: i >= 3 ? 'num' : '' }, t)))),
+      h('tbody', {}, ptres.map((p) => h('tr', {}, h('td', {}, p.ptres), h('td', {}, p.acao), h('td', {}, p.descricao),
+        ...['recebido', 'empenhado', 'reservado', 'pago'].map((k) => h('td', { class: 'num' }, R(p[k]))))))));
+
+    const soma = (k) => empenhos.reduce((s, e) => s + Number(e[k]), 0);
+    const negativos = empenhos.filter((e) => Number(e.saldo_futuro) < 0).length;
+    $('#empenhos').replaceChildren(
+      ...[['Valor', 'valor_atual'], ['Pago', 'pago'], ['Reservado', 'reservado'], ['Saldo real', 'saldo_real'], ['Saldo futuro', 'saldo_futuro']]
+        .map(([t, k]) => h('div', { class: 'numero' }, h('span', {}, t), h('strong', { class: classeValor(soma(k)) }, R(soma(k))))),
+      h('div', { class: 'numero' }, h('span', {}, 'Empenhos com saldo futuro negativo'),
+        h('strong', { class: negativos ? 'negativo' : '' }, negativos), negativos ? h('a', { href: 'empenhos.html' }, 'ver') : null));
+
+    const atrasos = entregasAtrasadas(linhas, hoje);
+    $('#atrasos').replaceChildren(atrasos.length ? h('table', {}, h('tbody', {}, atrasos.slice(0, 30).map((l) => h('tr', { class: 'clicavel', onclick: () => location.href = `ov.html?id=${l.ov_id}` },
+      h('td', {}, `${l.ovs?.fornecedores?.nome_curto || ''} · OV ${l.ovs?.numero}`), h('td', {}, l.itens ? `${l.itens.pn} ${l.itens.nomenclatura}` : l.descricao),
+      h('td', { class: 'num negativo' }, `${l.dias} dias`)))))
+      : h('div', { class: 'vazio' }, 'Nenhuma entrega atrasada.'));
+    const paradas = notasParadas(notas, hoje);
+    $('#paradas').replaceChildren(paradas.length ? h('table', {}, h('tbody', {}, paradas.map((n) => h('tr', { class: 'clicavel', onclick: () => location.href = `nota.html?id=${n.id}` },
+      h('td', {}, `${n.fornecedores?.nome_curto} · NF ${n.numero}`), h('td', {}, formatarData(n.emissao)), h('td', { class: 'num' }, R(n.valor))))))
+      : h('div', { class: 'vazio' }, 'Nenhuma nota parada.'));
+  </script>
+</body>
+</html>

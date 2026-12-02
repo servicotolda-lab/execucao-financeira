@@ -37,13 +37,21 @@
         <button id="completar" class="secundario">Preencher com o que falta</button>
       </div>
 
-      <h2>Itens entregues nesta nota</h2>
-      <div class="tabela-rolagem" id="entregues"></div>
-      <div class="barra" style="margin-top:8px">
-        <label style="flex:1">Item da OV <select id="ent-linha"></select></label>
-        <label>Quantidade <input id="ent-qtd" inputmode="decimal" size="6"></label>
-        <label>Valor na nota (R$) <input id="ent-valor" inputmode="decimal" size="10"></label>
-        <button id="entregar">Incluir</button>
+      <h2>Itens da nota</h2>
+      <p class="ajuda">Lance todos os itens da nota. Cada item pode vir de qualquer OV do fornecedor (a entrega é baixada na OV) ou ser digitado livre, pelo PN ou pela descrição.</p>
+      <div id="selo-itens"></div>
+      <div class="tabela-rolagem" style="margin-top:8px" id="entregues"></div>
+      <div class="cartao" style="margin-top:8px">
+        <label>Item de OV pendente (opcional) <select id="ent-linha"></select></label>
+        <div class="grade" style="margin-top:8px">
+          <label>PN (se não vier de OV) <input id="ent-pn" list="pns-nota"></label>
+          <label>Descrição / nomenclatura <input id="ent-desc"></label>
+          <label>Quantidade * <input id="ent-qtd" inputmode="decimal"></label>
+          <label>Valor unitário (R$) <input id="ent-unit" inputmode="decimal"></label>
+          <label>Valor total do item (R$) <input id="ent-valor" inputmode="decimal" placeholder="calculado se vazio"></label>
+        </div>
+        <datalist id="pns-nota"></datalist>
+        <div class="acoes"><button id="entregar">Incluir item</button></div>
       </div>
 
       <h2>Documentos para a certificação</h2>
@@ -58,6 +66,7 @@
     import { situacaoRateio, somaRateio } from './js/calculos.js';
     import { mostrarCampo } from './js/campos.js';
     import { documentosExigidos } from './js/documentos.js';
+    import { montarItemNota } from './js/notaitens.js';
 
     const perfil = await exigirLogin();
     montarMenu('notas', perfil);
@@ -99,7 +108,7 @@
 
       const [empenhos, entregues, linhasAbertas] = await Promise.all([
         listar('v_empenho_saldo', { filtros: { fornecedor_id: nota.fornecedor_id }, ordem: 'numero' }),
-        listar('nota_linhas', { select: 'id, quantidade, valor, ov_linhas(id, descricao, quantidade, ovs(numero), itens(pn, nomenclatura))', filtros: { nota_id: id } }),
+        listar('nota_linhas', { select: 'id, quantidade, valor, valor_unitario, descricao, itens(pn, nomenclatura), ov_linhas(id, descricao, quantidade, ovs(numero), itens(pn, nomenclatura))', filtros: { nota_id: id } }),
         listar('ov_linhas', { select: 'id, descricao, quantidade, situacao, total_brl, ovs!inner(numero, fornecedor_id), itens(pn, nomenclatura)', filtros: { 'ovs.fornecedor_id': nota.fornecedor_id } }),
       ]);
       rateios = await listar('nota_rateios', { filtros: { nota_id: id } });
@@ -117,10 +126,20 @@
         .map((e) => h('option', { value: e.empenho_id }, `${e.numero} — saldo real ${formatarMoeda(e.saldo_real)}${e.finalidade ? ' — ' + e.finalidade : ''}`)));
 
       const rotLinha = (l) => `OV ${l.ovs?.numero} — ${l.itens ? `${l.itens.pn} ${l.itens.nomenclatura}` : l.descricao} (qtd ${formatarNumero(l.quantidade, 0)})`;
-      $('#entregues').replaceChildren(entregues.length ? h('table', {}, h('tbody', {}, entregues.map((e) => h('tr', {},
-        h('td', {}, rotLinha(e.ov_linhas)), h('td', { class: 'num' }, `qtd ${formatarNumero(e.quantidade, 0)}`), h('td', { class: 'num' }, formatarMoeda(e.valor)),
-        h('td', {}, h('button', { class: 'link', onclick: async () => { if (await tentar(() => excluir('nota_linhas', e.id), 'Removido.') !== undefined) carregar(); } }, 'remover'))))))
-        : h('div', { class: 'vazio' }, 'Nenhum item da OV ligado a esta nota.'));
+      const rotItem = (e) => e.ov_linhas ? rotLinha(e.ov_linhas) : (e.itens ? `${e.itens.pn} ${e.itens.nomenclatura}` : e.descricao) + ' (sem OV)';
+      const somaItens = entregues.reduce((t, e) => t + Number(e.valor || 0), 0);
+      const sitItens = situacaoRateio(nota.valor, entregues.map((e) => ({ valor: e.valor })));
+      $('#selo-itens').replaceChildren(h('span', { class: `selo ${sitItens === 'completo' ? 'verde' : 'amarelo'}` },
+        sitItens === 'completo' ? `Itens somam o valor da nota (${formatarMoeda(somaItens)})` : `Itens somam ${formatarMoeda(somaItens)} de ${formatarMoeda(nota.valor)}`));
+      $('#entregues').replaceChildren(entregues.length ? h('table', {},
+        h('thead', {}, h('tr', {}, ['Item', 'Qtd', 'Unitário', 'Total', ''].map((t, i) => h('th', { class: i && i < 4 ? 'num' : '' }, t)))),
+        h('tbody', {}, entregues.map((e) => h('tr', {},
+          h('td', {}, rotItem(e)), h('td', { class: 'num' }, formatarNumero(e.quantidade, 0)),
+          h('td', { class: 'num' }, e.valor_unitario != null ? formatarMoeda(e.valor_unitario) : ''), h('td', { class: 'num' }, formatarMoeda(e.valor)),
+          h('td', {}, h('button', { class: 'link', onclick: async () => { if (await tentar(() => excluir('nota_linhas', e.id), 'Removido.') !== undefined) carregar(); } }, 'remover'))))))
+        : h('div', { class: 'vazio' }, 'Nenhum item lançado nesta nota.'));
+      itensCadastro = await listar('itens', { ordem: 'pn' });
+      $('#pns-nota').replaceChildren(...itensCadastro.map((i) => h('option', { value: i.pn }, i.nomenclatura)));
       $('#ent-linha').replaceChildren(h('option', { value: '' }, '— itens pendentes do fornecedor —'),
         ...linhasAbertas.filter((l) => ['aguardando', 'parcial'].includes(l.situacao)).map((l) => h('option', { value: l.id }, `${rotLinha(l)} — ${l.situacao}`)));
 
@@ -150,10 +169,24 @@
       if (!reg.empenho_id || !(reg.valor > 0)) return aviso('Escolha o empenho e informe o valor.', 'erro');
       if (await tentar(() => salvar('nota_rateios', reg), 'Incluído no rateio.')) { $('#rat-valor').value = ''; carregar(); }
     });
+    let itensCadastro = [];
+    $('#ent-pn').addEventListener('change', () => {
+      const achado = itensCadastro.find((i) => i.pn.toUpperCase() === $('#ent-pn').value.trim().toUpperCase());
+      if (achado) $('#ent-desc').value = achado.nomenclatura;
+    });
     $('#entregar').addEventListener('click', async () => {
-      const reg = { nota_id: id, ov_linha_id: $('#ent-linha').value, quantidade: lerNumeroBR($('#ent-qtd').value), valor: lerNumeroBR($('#ent-valor').value) };
-      if (!reg.ov_linha_id || !(reg.quantidade > 0)) return aviso('Escolha o item e a quantidade entregue.', 'erro');
-      if (await tentar(() => salvar('nota_linhas', reg), 'Entrega registrada.')) { for (const i of ['ent-qtd', 'ent-valor']) $('#' + i).value = ''; carregar(); }
+      const r = montarItemNota({ ovLinhaId: $('#ent-linha').value || null, pn: $('#ent-pn').value, descricao: $('#ent-desc').value,
+        quantidade: lerNumeroBR($('#ent-qtd').value), valorUnitario: lerNumeroBR($('#ent-unit').value), valorTotal: lerNumeroBR($('#ent-valor').value) }, itensCadastro);
+      if (r.erro) return aviso(r.erro, 'erro');
+      if (r.novoItem) {
+        const novo = await tentar(() => salvar('itens', r.novoItem));
+        if (!novo) return;
+        r.registro.item_id = novo.id;
+      }
+      if (await tentar(() => salvar('nota_linhas', { nota_id: id, ...r.registro }), 'Item incluído.')) {
+        for (const i of ['ent-pn', 'ent-desc', 'ent-qtd', 'ent-unit', 'ent-valor']) $('#' + i).value = '';
+        carregar();
+      }
     });
     if (id) carregar();
   </script>

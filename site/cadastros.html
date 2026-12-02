@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Cadastros — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>Cadastros</h1>
+    <div class="abas" id="abas"></div>
+    <div id="area"></div>
+    <div class="cartao" id="copia">
+      <strong>Cópia de segurança</strong>
+      <p class="ajuda">O plano gratuito não guarda cópia que se possa baixar. Baixe uma cópia completa toda semana e guarde no Google Drive.</p>
+      <button id="exportar" class="secundario">Baixar cópia de tudo (planilhas)</button>
+    </div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { montarCadastro } from './js/tabela.js';
+    import { h } from './js/ui.js';
+    import { exportarTudo } from './js/exportar.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('cadastros', perfil);
+    const fornecedores = async () => (await listar('fornecedores', { ordem: 'nome_curto' })).map((f) => ({ valor: f.id, rotulo: f.nome_curto }));
+
+    const ABAS = {
+      origens: { tabela: 'origens', titulo: 'Origens do recurso', ordem: 'nome',
+        ajuda: 'De onde vem o dinheiro (PMGA, PUP, Taquari…). Marque quando a origem exige os documentos extras da Taquari.',
+        campos: [
+          { nome: 'nome', rotulo: 'Nome', obrigatorio: true },
+          { nome: 'exige_docs_taquari', rotulo: 'Exige Justificativa Administrativa e Termo de Justificativa', tipo: 'sim_nao' },
+          { nome: 'obs', rotulo: 'Observação', tipo: 'texto_longo', largo: true } ] },
+      ptres: { tabela: 'ptres', titulo: 'PTRES e ação orçamentária', chave: 'codigo', ordem: 'codigo',
+        ajuda: 'O texto de finalidade é o final que vai na SOLEMP (ex.: "APRESTAMENTO DAS FORÇAS NAVAIS").',
+        campos: [
+          { nome: 'codigo', rotulo: 'PTRES (6 dígitos)', obrigatorio: true },
+          { nome: 'acao', rotulo: 'Ação orçamentária', obrigatorio: true },
+          { nome: 'descricao', rotulo: 'Descrição', obrigatorio: true, largo: true },
+          { nome: 'texto_finalidade', rotulo: 'Texto de finalidade', largo: true } ] },
+      fornecedores: { tabela: 'fornecedores', titulo: 'Fornecedores', ordem: 'nome_curto',
+        campos: [
+          { nome: 'nome_curto', rotulo: 'Nome curto', obrigatorio: true },
+          { nome: 'razao_social', rotulo: 'Razão social', obrigatorio: true, largo: true } ] },
+      cnpjs: { tabela: 'fornecedor_cnpjs', titulo: 'CNPJs dos fornecedores (matriz e filiais)', ordem: 'cnpj',
+        campos: [
+          { nome: 'fornecedor_id', rotulo: 'Fornecedor', tipo: 'lista', opcoes: fornecedores, obrigatorio: true },
+          { nome: 'cnpj', rotulo: 'CNPJ', tipo: 'cnpj', obrigatorio: true, exemplo: '00.000.000/0000-00' },
+          { nome: 'tipo', rotulo: 'Tipo', tipo: 'lista', obrigatorio: true,
+            opcoes: [{ valor: 'matriz', rotulo: 'Matriz' }, { valor: 'filial', rotulo: 'Filial' }] } ] },
+      contratos: { tabela: 'contratos', titulo: 'Contratos', ordem: 'numero',
+        ajuda: 'O texto do objeto é usado no TERD.',
+        campos: [
+          { nome: 'numero', rotulo: 'Número', obrigatorio: true, exemplo: '85810/2022-002/00' },
+          { nome: 'fornecedor_id', rotulo: 'Fornecedor', tipo: 'lista', opcoes: fornecedores, obrigatorio: true },
+          { nome: 'nup', rotulo: 'NUP' },
+          { nome: 'modalidade', rotulo: 'Modalidade' },
+          { nome: 'objeto', rotulo: 'Objeto do contrato', tipo: 'texto_longo', largo: true, soFormulario: true },
+          { nome: 'obs', rotulo: 'Observação', tipo: 'texto_longo', largo: true, soFormulario: true } ] },
+      projetos: { tabela: 'projetos', titulo: 'Projetos e eventos de manutenção', ordem: 'nome',
+        ajuda: 'Ex.: PMGA, Revisão CTT, Módulo 01. Não confundir com a origem do recurso.',
+        campos: [
+          { nome: 'nome', rotulo: 'Nome', obrigatorio: true },
+          { nome: 'obs', rotulo: 'Observação', tipo: 'texto_longo', largo: true } ] },
+      itens: { tabela: 'itens', titulo: 'Itens (PN)', ordem: 'pn',
+        campos: [
+          { nome: 'pn', rotulo: 'PN', obrigatorio: true },
+          { nome: 'nomenclatura', rotulo: 'Nomenclatura', obrigatorio: true, largo: true },
+          { nome: 'unidade', rotulo: 'Unidade', exemplo: 'UN' } ] },
+    };
+    const NOMES = { origens: 'Origens', ptres: 'PTRES', fornecedores: 'Fornecedores', cnpjs: 'CNPJs',
+      contratos: 'Contratos', projetos: 'Projetos', itens: 'Itens' };
+    const abas = document.getElementById('abas');
+    const area = document.getElementById('area');
+    function abrir(chave) {
+      for (const b of abas.children) b.classList.toggle('ativa', b.dataset.aba === chave);
+      montarCadastro(area, ABAS[chave]);
+    }
+    for (const [chave, nome] of Object.entries(NOMES))
+      abas.append(h('button', { 'data-aba': chave, onclick: () => abrir(chave) }, nome));
+    abrir(new URLSearchParams(location.search).get('aba') || 'origens');
+    document.getElementById('exportar').addEventListener('click', exportarTudo);
+  </script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Usuários — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>Usuários</h1>
+    <div class="cartao">
+      <strong>Novo usuário</strong>
+      <p class="ajuda">Todo usuário pode consultar e lançar dados. Só o administrador cria contas e muda acessos. Passe a senha inicial pessoalmente.</p>
+      <div class="grade">
+        <label>Nome (posto/graduação e nome de guerra) <input id="nome"></label>
+        <label>E-mail <input id="email" type="email"></label>
+        <label>Senha inicial (mínimo 8) <input id="senha" type="text" autocomplete="off"></label>
+        <label>Perfil <select id="papel"><option value="editor">Editor</option><option value="admin">Administrador</option></select></label>
+      </div>
+      <div class="acoes"><button id="criar">Criar usuário</button></div>
+    </div>
+    <div class="tabela-rolagem" id="lista"></div>
+  </main>
+  <script type="module">
+    import { exigirLogin, listar, sb, erroPT } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, aviso, $ } from './js/ui.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('usuarios', perfil);
+    if (perfil.papel !== 'admin') { document.querySelector('main').replaceChildren(h('p', { class: 'vazio' }, 'Somente o administrador acessa esta tela.')); throw new Error('não admin'); }
+
+    async function gerir(corpo) {
+      const { data, error } = await sb.functions.invoke('gerir-usuario', { body: corpo });
+      if (error) {
+        let msg = error.message;
+        try { msg = (await error.context.json()).erro || msg; } catch {}
+        throw new Error(erroPT({ message: msg }));
+      }
+      return data;
+    }
+    async function acao(corpo, sucesso) {
+      try { await gerir(corpo); aviso(sucesso); await carregar(); } catch (e) { aviso(e.message, 'erro'); }
+    }
+
+    async function carregar() {
+      const usuarios = await listar('perfis', { ordem: 'nome' });
+      $('#lista').replaceChildren(h('table', {},
+        h('thead', {}, h('tr', {}, ['Nome', 'E-mail', 'Perfil', 'Situação', ''].map((t) => h('th', {}, t)))),
+        h('tbody', {}, usuarios.map((u) => h('tr', {},
+          h('td', {}, u.nome), h('td', {}, u.email),
+          h('td', {}, u.papel === 'admin' ? 'Administrador' : 'Editor'),
+          h('td', {}, h('span', { class: `selo ${u.ativo ? 'verde' : 'vermelho'}` }, u.ativo ? 'Ativo' : 'Desativado')),
+          h('td', {}, h('div', { class: 'acoes', style: 'margin:0' },
+            h('button', { class: 'secundario', onclick: () => acao({ acao: u.ativo ? 'desativar' : 'reativar', id: u.id }, u.ativo ? 'Desativado.' : 'Reativado.') }, u.ativo ? 'Desativar' : 'Reativar'),
+            h('button', { class: 'secundario', onclick: () => acao({ acao: 'mudar_papel', id: u.id, papel: u.papel === 'admin' ? 'editor' : 'admin' }, 'Perfil alterado.') },
+              u.papel === 'admin' ? 'Tornar editor' : 'Tornar administrador'),
+            h('button', { class: 'secundario', onclick: () => {
+              const senha = prompt(`Nova senha para ${u.nome} (mínimo 8 caracteres):`);
+              if (senha) acao({ acao: 'redefinir_senha', id: u.id, senha }, 'Senha redefinida.');
+            } }, 'Nova senha')))))))));
+    }
+
+    $('#criar').addEventListener('click', async () => {
+      const corpo = { acao: 'criar', nome: $('#nome').value.trim(), email: $('#email').value.trim(), senha: $('#senha').value, papel: $('#papel').value };
+      if (!corpo.nome || !corpo.email || corpo.senha.length < 8) return aviso('Preencha nome, e-mail e senha com pelo menos 8 caracteres.', 'erro');
+      await acao(corpo, 'Usuário criado.');
+      for (const id of ['#nome', '#email', '#senha']) $(id).value = '';
+    });
+    await carregar();
+  </script>
+</body>
+</html>

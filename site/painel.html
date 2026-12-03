@@ -7,34 +7,116 @@
   <link rel="stylesheet" href="css/estilo.css">
 </head>
 <body>
-  <main>
-    <h1>Painel</h1>
+  <main class="painel">
+    <div class="painel-topo">
+      <h1>Painel da execução financeira</h1>
+      <div class="barra">
+        <label>Ano do empenho <select id="f-ano"><option value="">Todos</option></select></label>
+        <label>Situação <select id="f-sit"><option value="">Todos</option><option value="ativo">Só ativos</option></select></label>
+        <label>Empresa <select id="f-emp"><option value="">Todas</option></select></label>
+      </div>
+    </div>
+    <div class="cartoes-resumo" id="kpis"></div>
+
+    <h2>Material (30) × Serviço (39) × Permanente (52)</h2>
+    <div class="tipos" id="tipos"></div>
+
+    <h2>Por empresa</h2>
+    <div class="grade-painel">
+      <div class="cartao"><div class="tabela-rolagem" id="por-empresa"></div></div>
+      <div class="cartao"><canvas id="graf-empresa" height="260"></canvas></div>
+    </div>
+
+    <h2>Notas fiscais recebidas por mês</h2>
+    <div class="cartao"><canvas id="graf-mes" height="90"></canvas></div>
+
+    <div class="grade-painel" style="margin-top:16px">
+      <div class="cartao"><strong>Entregas atrasadas</strong><div id="atrasos"></div></div>
+      <div class="cartao"><strong>Notas paradas (sem CP há mais de 10 dias)</strong><div id="paradas"></div></div>
+      <div class="cartao"><strong>Avisos</strong><div id="avisos"></div></div>
+    </div>
+
     <h2>De onde vem o dinheiro</h2>
     <div class="numeros" id="origens"></div>
     <div class="tabela-rolagem" style="margin-top:12px" id="ptres"></div>
-    <h2>Empenhos ativos</h2>
-    <div class="numeros" id="empenhos"></div>
-    <div class="grade" style="margin-top:12px">
-      <div class="cartao"><strong>Entregas atrasadas</strong><div id="atrasos"></div></div>
-      <div class="cartao"><strong>Notas paradas (sem CP há mais de 10 dias)</strong><div id="paradas"></div></div>
-    </div>
   </main>
   <script type="module">
-    import { exigirLogin, listar } from './js/api.js';
+    import { exigirLogin, listar, listarTudo } from './js/api.js';
+    import { Chart, registerables } from 'https://cdn.jsdelivr.net/npm/chart.js@4.4.7/+esm';
+    import { totaisPorTipo, totaisPorEmpresa, notasPorMes } from './js/painel-dados.js';
     import { montarMenu } from './js/menu.js';
     import { h, $, classeValor } from './js/ui.js';
-    import { formatarMoeda, formatarData } from './js/formato.js';
+    import { formatarMoeda, formatarData, formatarNumero } from './js/formato.js';
     import { entregasAtrasadas, notasParadas } from './js/pendencias.js';
 
+    Chart.register(...registerables);
     const perfil = await exigirLogin();
     montarMenu('painel', perfil);
     const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
     const R = (v) => formatarMoeda(v);
-    const [origens, ptres, empenhos, linhas, notas] = await Promise.all([
+    const [origens, ptres, todosEmpenhos, linhas, notas, fornecedores] = await Promise.all([
       listar('v_saldo_por_origem', { ordem: 'origem' }), listar('v_saldo_por_ptres', { ordem: 'ptres' }),
-      listar('v_empenho_saldo', { filtros: { situacao: 'ativo' } }),
-      listar('ov_linhas', { select: 'id, situacao, previsao_entrega, descricao, ov_id, ovs(numero, previsao_entrega, fornecedores(nome_curto)), itens(pn, nomenclatura)' }),
-      listar('notas_fiscais', { select: 'id, numero, emissao, valor, cp_id, fornecedores(nome_curto)' })]);
+      listarTudo('v_empenho_saldo', { ordem: 'numero' }),
+      listarTudo('ov_linhas', { select: 'id, situacao, previsao_entrega, descricao, ov_id, ovs(numero, previsao_entrega, fornecedores(nome_curto)), itens(pn, nomenclatura)' }),
+      listarTudo('notas_fiscais', { select: 'id, numero, emissao, valor, tipo, cp_id, fornecedor_id, fornecedores(nome_curto)' }),
+      listar('fornecedores', { ordem: 'nome_curto' })]);
+    const COR = { material: '#2563eb', servico: '#ea8c00', permanente: '#16a34a' };
+    const NOME = { material: 'Material (30)', servico: 'Serviço (39)', permanente: 'Permanente (52)' };
+    const anos = [...new Set(todosEmpenhos.map((e) => e.numero.slice(0, 4)))].sort().reverse();
+    $('#f-ano').append(...anos.map((a) => h('option', { value: a }, a)));
+    $('#f-emp').append(...fornecedores.map((f) => h('option', { value: f.id }, f.nome_curto)));
+    let grafEmpresa, grafMes;
+
+    function desenhar() {
+      const ano = $('#f-ano').value, sit = $('#f-sit').value, empresa = $('#f-emp').value;
+      const empenhos = todosEmpenhos.filter((e) => (!ano || e.numero.startsWith(ano)) && (!sit || e.situacao === sit) && (!empresa || e.fornecedor_id === empresa));
+      const t = totaisPorTipo(empenhos);
+      const recebido = origens.reduce((s, o) => s + Number(o.recebido || 0), 0);
+      const kpi = (titulo, valor, sub, cls = '') => h('div', { class: 'cartao-numero' }, h('small', {}, titulo), h('strong', { class: cls }, R(valor)), sub ? h('small', {}, sub) : '');
+      const perc = (a, b) => (b ? `${formatarNumero((100 * a) / b, 1)}% do empenhado` : '');
+      $('#kpis').replaceChildren(
+        kpi('Empenhado', t.total.empenhado, `${t.total.qtd} empenhos`), kpi('Pago', t.total.pago, perc(t.total.pago, t.total.empenhado)),
+        kpi('Reservado em OVs', t.total.reservado, 'itens pedidos que ainda não chegaram'), kpi('Saldo real', t.total.saldo_real, 'empenhado − pago', classeValor(t.total.saldo_real)),
+        kpi('Saldo futuro', t.total.saldo_futuro, 'saldo real − reservado', classeValor(t.total.saldo_futuro)), kpi('Créditos recebidos', recebido, 'todas as origens'));
+
+      $('#tipos').replaceChildren(...['material', 'servico', 'permanente'].map((k) => {
+        const x = t[k];
+        const p = x.empenhado ? Math.min(100, (100 * x.pago) / x.empenhado) : 0;
+        return h('div', { class: 'tipo', style: `border-top:4px solid ${COR[k]}` }, h('h3', { style: `color:${COR[k]}` }, NOME[k]),
+          h('div', { class: 'tipo-linha' }, h('span', {}, 'Empenhado'), h('strong', {}, R(x.empenhado))),
+          h('div', { class: 'tipo-linha' }, h('span', {}, 'Pago'), h('strong', {}, R(x.pago))),
+          h('div', { class: 'tipo-linha' }, h('span', {}, 'Reservado em OVs'), h('strong', {}, R(x.reservado))),
+          h('div', { class: 'tipo-linha' }, h('span', {}, 'Saldo real'), h('strong', { class: classeValor(x.saldo_real) }, R(x.saldo_real))),
+          h('div', { class: 'tipo-linha' }, h('span', {}, 'Saldo futuro'), h('strong', { class: classeValor(x.saldo_futuro) }, R(x.saldo_futuro))),
+          h('div', { class: 'progresso' }, h('span', { style: `width:${p}%;background:${COR[k]}` }), h('em', {}, `${formatarNumero(p, 0)}% pago`)),
+          h('small', {}, `${x.qtd} empenhos`));
+      }));
+
+      const linhasEmp = totaisPorEmpresa(empenhos, fornecedores);
+      const cols = ['material', 'servico', 'permanente'];
+      $('#por-empresa').replaceChildren(h('table', { class: 'planilha' },
+        h('thead', {}, h('tr', {}, h('th', { rowspan: 2 }, 'Empresa'), ...cols.map((k) => h('th', { colspan: 3, style: `color:${COR[k]};text-align:center` }, NOME[k])), h('th', { colspan: 3, style: 'text-align:center' }, 'Total')),
+          h('tr', {}, ...[...cols, 'total'].flatMap(() => ['Empenhado', 'Pago', 'Saldo'].map((x) => h('th', { class: 'num' }, x))))),
+        h('tbody', {}, linhasEmp.map((l) => h('tr', {}, h('td', {}, h('strong', {}, l.empresa)),
+          ...[...cols, 'total'].flatMap((k) => [h('td', { class: 'num' }, R(l[k].empenhado)), h('td', { class: 'num' }, R(l[k].pago)), h('td', { class: `num ${classeValor(l[k].saldo_real)}` }, R(l[k].saldo_real))]))))));
+
+      grafEmpresa?.destroy();
+      grafEmpresa = new Chart($('#graf-empresa'), { type: 'bar',
+        data: { labels: linhasEmp.map((l) => l.empresa), datasets: cols.map((k) => ({ label: NOME[k], data: linhasEmp.map((l) => l[k].empenhado), backgroundColor: COR[k] })) },
+        options: { indexAxis: 'y', responsive: true, plugins: { title: { display: true, text: 'Empenhado por empresa e tipo' }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${R(c.raw)}` } } },
+          scales: { x: { stacked: true, ticks: { callback: (v) => R(v) } }, y: { stacked: true } } } });
+
+      const anoNotas = Number(ano || new Date().getFullYear());
+      const nt = notasPorMes(notas.filter((n) => !empresa || n.fornecedor_id === empresa), anoNotas);
+      grafMes?.destroy();
+      grafMes = new Chart($('#graf-mes'), { type: 'bar',
+        data: { labels: ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'],
+          datasets: [{ label: 'Material', data: nt.material, backgroundColor: COR.material }, { label: 'Serviço', data: nt.servico, backgroundColor: COR.servico }] },
+        options: { responsive: true, plugins: { title: { display: true, text: `Valor das notas por mês de emissão — ${anoNotas}` }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${R(c.raw)}` } } },
+          scales: { y: { ticks: { callback: (v) => R(v) } } } } });
+    }
+    for (const c of ['f-ano', 'f-sit', 'f-emp']) $('#' + c).addEventListener('input', desenhar);
+    desenhar();
 
     $('#origens').replaceChildren(...(origens.length ? origens.map((o) => h('div', { class: 'numero' },
       h('span', {}, o.origem), h('strong', {}, R(o.recebido)),
@@ -46,14 +128,6 @@
       h('tbody', {}, ptres.map((p) => h('tr', {}, h('td', {}, p.ptres), h('td', {}, p.acao), h('td', {}, p.descricao),
         ...['recebido', 'empenhado', 'reservado', 'pago'].map((k) => h('td', { class: 'num' }, R(p[k]))))))));
 
-    const soma = (k) => empenhos.reduce((s, e) => s + Number(e[k]), 0);
-    const negativos = empenhos.filter((e) => Number(e.saldo_futuro) < 0).length;
-    $('#empenhos').replaceChildren(
-      ...[['Valor', 'valor_atual'], ['Pago', 'pago'], ['Reservado', 'reservado'], ['Saldo real', 'saldo_real'], ['Saldo futuro', 'saldo_futuro']]
-        .map(([t, k]) => h('div', { class: 'numero' }, h('span', {}, t), h('strong', { class: classeValor(soma(k)) }, R(soma(k))))),
-      h('div', { class: 'numero' }, h('span', {}, 'Empenhos com saldo futuro negativo'),
-        h('strong', { class: negativos ? 'negativo' : '' }, negativos), negativos ? h('a', { href: 'empenhos.html' }, 'ver') : null));
-
     const atrasos = entregasAtrasadas(linhas, hoje);
     $('#atrasos').replaceChildren(atrasos.length ? h('table', {}, h('tbody', {}, atrasos.slice(0, 30).map((l) => h('tr', { class: 'clicavel', onclick: () => location.href = `ov.html?id=${l.ov_id}` },
       h('td', {}, `${l.ovs?.fornecedores?.nome_curto || ''} · OV ${l.ovs?.numero}`), h('td', {}, l.itens ? `${l.itens.pn} ${l.itens.nomenclatura}` : l.descricao),
@@ -63,6 +137,14 @@
     $('#paradas').replaceChildren(paradas.length ? h('table', {}, h('tbody', {}, paradas.map((n) => h('tr', { class: 'clicavel', onclick: () => location.href = `nota.html?id=${n.id}` },
       h('td', {}, `${n.fornecedores?.nome_curto} · NF ${n.numero}`), h('td', {}, formatarData(n.emissao)), h('td', { class: 'num' }, R(n.valor))))))
       : h('div', { class: 'vazio' }, 'Nenhuma nota parada.'));
+    const [semSolemp, semDivisao] = await Promise.all([
+      listarTudo('empenhos', { select: 'id, numero, solemp_id', filtros: { solemp_id: null } }),
+      listarTudo('v_nota_situacao', { select: 'nota_id, numero, cp_id, situacao_rateio, valor, rateado' })]);
+    const avisos = [
+      ...semSolemp.filter((e) => e.numero >= '2026').map((e) => ({ href: `empenho.html?id=${e.id}`, texto: `NE ${e.numero} sem SOLEMP ligada` })),
+      ...semDivisao.filter((n) => n.cp_id && n.situacao_rateio !== 'completo').map((n) => ({ href: `nota.html?id=${n.nota_id}`, texto: `NF ${n.numero} está em CP e a divisão entre NEs não fecha (${R(n.rateado)} de ${R(n.valor)})` }))];
+    $('#avisos').replaceChildren(avisos.length ? h('table', {}, h('tbody', {}, avisos.map((a) => h('tr', { class: 'clicavel', onclick: () => location.href = a.href }, h('td', {}, a.texto)))))
+      : h('div', { class: 'vazio' }, 'Nenhum aviso.'));
   </script>
 </body>
 </html>

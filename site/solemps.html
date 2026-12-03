@@ -16,11 +16,14 @@
     import { exigirLogin, listar } from './js/api.js';
     import { montarMenu } from './js/menu.js';
     import { montarCadastro } from './js/tabela.js';
+    import { formatarMoeda } from './js/formato.js';
 
     const perfil = await exigirLogin();
     montarMenu('solemps', perfil);
     const fornecedores = async () => (await listar('fornecedores', { ordem: 'nome_curto' })).map((f) => ({ valor: f.id, rotulo: f.nome_curto }));
     const ptres = async () => (await listar('ptres', { ordem: 'codigo' })).map((p) => ({ valor: p.codigo, rotulo: `${p.codigo} — ${p.descricao}` }));
+    const celulas = async () => (await listar('v_celula_saldo', { ordem: 'ptres' })).map((c) => ({ valor: c.celula_id,
+      rotulo: `PTRES ${c.ptres} · ${c.natureza} · PI ${c.pi || '—'} · ${c.origem || 'sem origem'} · disponível ${formatarMoeda(c.disponivel)}` }));
     const SITUACOES = [['rascunho', 'Rascunho'], ['gerente_credito', 'Encaminhada ao Gerente de Crédito'], ['imediato', 'Com o Imediato'],
       ['centro_intendencia', 'No Centro de Intendência'], ['empenhada', 'Empenhada']].map(([valor, rotulo]) => ({ valor, rotulo }));
     const campos = [
@@ -34,7 +37,8 @@
       { nome: 'modalidade', rotulo: 'Modalidade', soFormulario: true },
       { nome: 'ptres', rotulo: 'PTRES', tipo: 'lista', opcoes: ptres },
       { nome: 'plano_contas', rotulo: 'Plano de contas', exemplo: '339030.32', soFormulario: true },
-      { nome: 'celula_credito', rotulo: 'Célula de crédito (como no SAFIN)', soFormulario: true, exemplo: 'P4N5EB0.Z2.KX.01063000000.339030' },
+      { nome: 'celula_id', rotulo: 'Célula de crédito (ligação)', tipo: 'lista', opcoes: celulas, soFormulario: true },
+      { nome: 'celula_credito', rotulo: 'Célula de crédito (texto como no SAFIN)', soFormulario: true, exemplo: 'P4N5EB0.Z2.KX.01063000000.339030' },
       { nome: 'meta_par', rotulo: 'Meta do PAR', soFormulario: true, exemplo: '0006/2026' },
       { nome: 'finalidade', rotulo: 'Finalidade / descrição', tipo: 'texto_longo', largo: true },
       { nome: 'obs', rotulo: 'Observação', tipo: 'texto_longo', largo: true, soFormulario: true },

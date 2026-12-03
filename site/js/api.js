@@ -7,7 +7,6 @@ export function erroPT(e) {
   const m = (e && (e.message || e.error_description || e.msg)) || String(e || '');
   if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
   if (/duplicate key|unique/i.test(m)) return 'Já existe um registro com esse valor.';
-  if (/ovs_ptax_obrigatorio/i.test(m)) return 'Informe o PTAX do dia da OV (obrigatório para dólar e euro).';
   if (/violates check constraint/i.test(m)) return 'Algum campo está fora do formato permitido. Confira números, códigos e datas.';
   if (/violates foreign key/i.test(m)) return 'Este registro está ligado a outro e não pode ser apagado ou falta escolher um item ligado.';
   if (/violates not-null/i.test(m)) return 'Preencha os campos obrigatórios.';
@@ -69,4 +68,29 @@ export async function chamar(funcao, args) {
 export async function sair() {
   await sb.auth.signOut();
   location.href = 'index.html';
+}
+
+// Busca todas as linhas, de 1000 em 1000 (o servidor devolve no máximo 1000 por vez).
+export async function listarTudo(tabela, { select = '*', ordem, asc = true, filtros = {} } = {}) {
+  const todas = [];
+  for (let de = 0; ; de += 1000) {
+    let q = sb.from(tabela).select(select);
+    for (const [campo, valor] of Object.entries(filtros)) q = valor === null ? q.is(campo, null) : q.eq(campo, valor);
+    if (ordem) q = q.order(ordem, { ascending: asc });
+    const { data, error } = await q.range(de, de + 999);
+    if (error) throw new Error(erroPT(error));
+    todas.push(...data);
+    if (data.length < 1000) return todas;
+  }
+}
+
+// Grava vários registros de uma vez (em lotes de 500).
+export async function inserirVarios(tabela, registros) {
+  const saida = [];
+  for (let i = 0; i < registros.length; i += 500) {
+    const { data, error } = await sb.from(tabela).insert(registros.slice(i, i + 500)).select();
+    if (error) throw new Error(erroPT(error));
+    saida.push(...data);
+  }
+  return saida;
 }

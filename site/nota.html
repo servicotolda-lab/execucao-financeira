@@ -38,11 +38,17 @@
       </div>
 
       <h2>Itens da nota</h2>
-      <p class="ajuda">Lance todos os itens da nota. Cada item pode vir de qualquer OV do fornecedor (a entrega é baixada na OV) ou ser digitado livre, pelo PN ou pela descrição.</p>
+      <p class="ajuda">Lance todos os itens da nota. Para itens de OV: escolha a OV, digite quanto veio de cada item nesta nota e o app baixa a entrega na OV (o que falta continua aberto para as próximas notas). Itens sem OV: use o quadro de baixo.</p>
       <div id="selo-itens"></div>
       <div class="tabela-rolagem" style="margin-top:8px" id="entregues"></div>
       <div class="cartao" style="margin-top:8px">
-        <label>Item de OV pendente (opcional) <select id="ent-linha"></select></label>
+        <strong>Receber itens de uma OV</strong>
+        <div class="barra"><label style="flex:1">OV <select id="rec-ov"></select></label><label style="flex:1">Buscar item <input id="rec-busca"></label></div>
+        <div class="tabela-rolagem" id="rec-itens"></div>
+        <div class="acoes"><button id="rec-lancar" hidden>Lançar na nota os itens preenchidos</button></div>
+      </div>
+      <div class="cartao" style="margin-top:8px">
+        <strong>Item sem OV</strong>
         <div class="grade" style="margin-top:8px">
           <label>PN (se não vier de OV) <input id="ent-pn" list="pns-nota"></label>
           <label>Descrição / nomenclatura <input id="ent-desc"></label>
@@ -59,7 +65,7 @@
     </div>
   </main>
   <script type="module">
-    import { exigirLogin, listar, buscar, salvar, excluir, sb } from './js/api.js';
+    import { exigirLogin, listar, listarTudo, inserirVarios, buscar, salvar, excluir, sb } from './js/api.js';
     import { montarMenu } from './js/menu.js';
     import { h, $, aviso, tentar, classeValor } from './js/ui.js';
     import { formatarMoeda, formatarData, lerNumeroBR, lerDataBR, formatarNumero } from './js/formato.js';
@@ -106,10 +112,9 @@
       $('#emissao').value = formatarData(nota.emissao); $('#valor').value = formatarNumero(nota.valor);
       $('#detalhes').hidden = false; $('#apagar').hidden = false;
 
-      const [empenhos, entregues, linhasAbertas] = await Promise.all([
+      const [empenhos, entregues] = await Promise.all([
         listar('v_empenho_saldo', { filtros: { fornecedor_id: nota.fornecedor_id }, ordem: 'numero' }),
         listar('nota_linhas', { select: 'id, quantidade, valor, valor_unitario, descricao, itens(pn, nomenclatura), ov_linhas(id, descricao, quantidade, ovs(numero), itens(pn, nomenclatura))', filtros: { nota_id: id } }),
-        listar('ov_linhas', { select: 'id, descricao, quantidade, situacao, total_brl, ovs!inner(numero, fornecedor_id), itens(pn, nomenclatura)', filtros: { 'ovs.fornecedor_id': nota.fornecedor_id } }),
       ]);
       rateios = await listar('nota_rateios', { filtros: { nota_id: id } });
       const empPorId = Object.fromEntries(empenhos.map((e) => [e.empenho_id, e]));
@@ -140,8 +145,12 @@
         : h('div', { class: 'vazio' }, 'Nenhum item lançado nesta nota.'));
       itensCadastro = await listar('itens', { ordem: 'pn' });
       $('#pns-nota').replaceChildren(...itensCadastro.map((i) => h('option', { value: i.pn }, i.nomenclatura)));
-      $('#ent-linha').replaceChildren(h('option', { value: '' }, '— itens pendentes do fornecedor —'),
-        ...linhasAbertas.filter((l) => ['aguardando', 'parcial'].includes(l.situacao)).map((l) => h('option', { value: l.id }, `${rotLinha(l)} — ${l.situacao}`)));
+      const ovsAbertas = (await listarTudo('v_ov_resumo', { filtros: { fornecedor_id: nota.fornecedor_id } })).filter((o) => o.qtd_entregue < o.qtd_pedida);
+      const ovEscolhida = $('#rec-ov').value;
+      $('#rec-ov').replaceChildren(h('option', { value: '' }, ovsAbertas.length ? '— escolha a OV —' : 'Nenhuma OV com itens faltando'),
+        ...ovsAbertas.map((o) => h('option', { value: o.ov_id }, `${o.numero} — chegou ${formatarNumero(o.perc_qtd, 0)}% das peças`)));
+      $('#rec-ov').value = ovsAbertas.some((o) => o.ov_id === ovEscolhida) ? ovEscolhida : '';
+      await carregarPendentes();
 
       // Documentos: Taquari se algum empenho do rateio vem de origem que exige os documentos.
       let taquari = false;
@@ -175,7 +184,7 @@
       if (achado) $('#ent-desc').value = achado.nomenclatura;
     });
     $('#entregar').addEventListener('click', async () => {
-      const r = montarItemNota({ ovLinhaId: $('#ent-linha').value || null, pn: $('#ent-pn').value, descricao: $('#ent-desc').value,
+      const r = montarItemNota({ ovLinhaId: null, pn: $('#ent-pn').value, descricao: $('#ent-desc').value,
         quantidade: lerNumeroBR($('#ent-qtd').value), valorUnitario: lerNumeroBR($('#ent-unit').value), valorTotal: lerNumeroBR($('#ent-valor').value) }, itensCadastro);
       if (r.erro) return aviso(r.erro, 'erro');
       if (r.novoItem) {
@@ -187,6 +196,53 @@
         for (const i of ['ent-pn', 'ent-desc', 'ent-qtd', 'ent-unit', 'ent-valor']) $('#' + i).value = '';
         carregar();
       }
+    });
+    // ---------- Receber itens de uma OV ----------
+    let pendentes = [];
+    const qtdDigitada = new Map();
+    async function carregarPendentes() {
+      const ovId = $('#rec-ov').value;
+      pendentes = ovId ? (await listarTudo('v_ov_planilha', { filtros: { ov_id: ovId } })).filter((l) => l.qtd_falta > 0) : [];
+      pendentes.sort((a, b) => (Number.parseInt(a.item_numero, 10) || 1e9) - (Number.parseInt(b.item_numero, 10) || 1e9));
+      qtdDigitada.clear();
+      desenharPendentes();
+    }
+    function desenharPendentes() {
+      const b = $('#rec-busca').value.trim().toUpperCase();
+      const lista = pendentes.filter((l) => !b || [l.item_numero, l.nomenclatura, l.pn, l.ref_confirmada].some((x) => String(x || '').toUpperCase().includes(b))).slice(0, 200);
+      $('#rec-lancar').hidden = !pendentes.length;
+      if (!$('#rec-ov').value) return $('#rec-itens').replaceChildren();
+      $('#rec-itens').replaceChildren(lista.length ? h('table', { class: 'planilha' },
+        h('thead', {}, h('tr', {}, ['Item nº', 'Designação', 'Ref.', 'Pedida', 'Já chegou', 'Falta', 'Veio nesta nota', 'Valor R$ nesta nota'].map((t, i) => h('th', { class: i >= 3 ? 'num' : '' }, t)))),
+        h('tbody', {}, lista.map((l) => {
+          const d = qtdDigitada.get(l.ov_linha_id) || {};
+          const valorSug = (q) => (l.total_brl != null && q > 0 ? formatarNumero(Math.round((l.total_brl / l.quantidade) * q * 100) / 100) : '');
+          const inValor = h('input', { size: 10, inputmode: 'decimal', value: d.valor ?? '', oninput: (e) => { qtdDigitada.set(l.ov_linha_id, { ...(qtdDigitada.get(l.ov_linha_id) || {}), valor: e.target.value }); } });
+          const inQtd = h('input', { size: 5, inputmode: 'decimal', value: d.qtd ?? '', oninput: (e) => {
+            const q = lerNumeroBR(e.target.value);
+            const atual = { ...(qtdDigitada.get(l.ov_linha_id) || {}), qtd: e.target.value };
+            if (!atual.valorEditado) { atual.valor = valorSug(q); inValor.value = atual.valor; }
+            qtdDigitada.set(l.ov_linha_id, atual);
+          } });
+          inValor.addEventListener('input', () => { qtdDigitada.get(l.ov_linha_id).valorEditado = true; });
+          return h('tr', {}, h('td', {}, l.item_numero || ''), h('td', {}, l.nomenclatura || ''), h('td', {}, l.pn || l.ref_confirmada || ''),
+            h('td', { class: 'num' }, formatarNumero(l.quantidade, 0)), h('td', { class: 'num' }, formatarNumero(l.qtd_entregue, 0)),
+            h('td', { class: 'num' }, h('strong', {}, formatarNumero(l.qtd_falta, 0))), h('td', { class: 'num' }, inQtd), h('td', { class: 'num' }, inValor));
+        }))) : h('div', { class: 'vazio' }, 'Nenhum item faltando com essa busca.'));
+    }
+    $('#rec-ov').addEventListener('change', carregarPendentes);
+    $('#rec-busca').addEventListener('input', desenharPendentes);
+    $('#rec-lancar').addEventListener('click', async () => {
+      const regs = [];
+      for (const [ovLinhaId, d] of qtdDigitada) {
+        const q = lerNumeroBR(d.qtd || '');
+        if (!(q > 0)) continue;
+        const v = lerNumeroBR(d.valor || '');
+        if (v === null) return aviso('Informe o valor em R$ de cada item preenchido (ex.: 1.234,56).', 'erro');
+        regs.push({ nota_id: id, ov_linha_id: ovLinhaId, quantidade: q, valor: v, valor_unitario: Math.round((v / q) * 10000) / 10000 });
+      }
+      if (!regs.length) return aviso('Digite a quantidade que veio nesta nota em pelo menos um item.', 'erro');
+      if (await tentar(() => inserirVarios('nota_linhas', regs), `${regs.length} itens lançados na nota.`)) carregar();
     });
     if (id) carregar();
   </script>

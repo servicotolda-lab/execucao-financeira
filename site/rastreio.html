@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Rastreio — Execução Financeira</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <main>
+    <h1>Rastreio do dinheiro</h1>
+    <p class="ajuda">Digite o número de uma NE, SOLEMP, OV/cotação, nota fiscal ou CP. O app mostra a corrente inteira: célula de crédito → SOLEMP → empenho → itens das OVs → notas fiscais → CPs. Clique em qualquer elo para abrir.</p>
+    <div class="barra"><label style="flex:1">Número <input id="busca" placeholder="2026NE000461, 85900-0096/2026, 6800785, 76509, 76/2026"></label><button id="ir">Rastrear</button></div>
+    <div id="resultado"></div>
+  </main>
+  <script type="module">
+    import { exigirLogin, sb, erroPT } from './js/api.js';
+    import { montarMenu } from './js/menu.js';
+    import { h, $, aviso } from './js/ui.js';
+    import { formatarMoeda, formatarData, formatarNumero } from './js/formato.js';
+
+    const perfil = await exigirLogin();
+    montarMenu('rastreio', perfil);
+    const R = (v) => formatarMoeda(v);
+    const q = async (consulta) => { const { data, error } = await consulta; if (error) throw new Error(erroPT(error)); return data || []; };
+    const uniq = (a) => [...new Set(a.filter(Boolean))];
+
+    async function empenhosDe(t) {
+      const like = `%${t}%`;
+      const [ne, sol, ovs, nfs, cps] = await Promise.all([
+        q(sb.from('empenhos').select('id').ilike('numero', like)),
+        q(sb.from('solemps').select('id, empenhos(id)').ilike('codigo', like)),
+        q(sb.from('ovs').select('id').ilike('numero', like)),
+        q(sb.from('notas_fiscais').select('id').eq('numero', t)),
+        q(sb.from('cps').select('id, notas_fiscais(id)').ilike('numero', like))]);
+      let ids = [...ne.map((e) => e.id), ...sol.flatMap((s) => s.empenhos.map((e) => e.id))];
+      const notasIds = [...nfs.map((n) => n.id), ...cps.flatMap((c) => c.notas_fiscais.map((n) => n.id))];
+      if (ovs.length) {
+        const linhas = await q(sb.from('v_ov_planilha').select('ov_linha_id, empenho_reservado_id').in('ov_id', ovs.map((o) => o.id)));
+        ids.push(...linhas.map((l) => l.empenho_reservado_id));
+        const nl = linhas.length ? await q(sb.from('nota_linhas').select('nota_id').in('ov_linha_id', linhas.map((l) => l.ov_linha_id))) : [];
+        notasIds.push(...nl.map((n) => n.nota_id));
+      }
+      if (notasIds.length) ids.push(...(await q(sb.from('nota_rateios').select('empenho_id').in('nota_id', uniq(notasIds)))).map((r) => r.empenho_id));
+      return uniq(ids);
+    }
+
+    const elo = (rotulo, filhos) => h('div', { class: 'elo' }, h('div', { class: 'elo-rotulo' }, rotulo), h('div', { class: 'elo-corpo' }, ...filhos));
+    const link = (href, texto) => h('a', { href }, texto);
+
+    async function corrente(empenhoId) {
+      const [[e], [emp], celulas, linhas, rateios] = await Promise.all([
+        q(sb.from('v_empenho_saldo').select('*').eq('empenho_id', empenhoId)),
+        q(sb.from('empenhos').select('solemp_id, fornecedores(nome_curto), solemps(id, codigo, situacao, valor, celula_id, celula_credito)').eq('id', empenhoId)),
+        q(sb.from('empenho_celulas').select('valor, celula_id').eq('empenho_id', empenhoId)),
+        q(sb.from('v_ov_planilha').select('ov_id, ov_numero, nomenclatura, item_numero, quantidade, qtd_entregue, total_brl, situacao').eq('empenho_reservado_id', empenhoId)),
+        q(sb.from('nota_rateios').select('valor, notas_fiscais(id, numero, emissao, valor, cps(id, numero, situacao))').eq('empenho_id', empenhoId))]);
+      const idsCel = uniq([...celulas.map((c) => c.celula_id), emp?.solemps?.celula_id]);
+      const celInfo = idsCel.length ? await q(sb.from('v_celula_saldo').select('*').in('celula_id', idsCel)) : [];
+      const porOV = new Map();
+      for (const l of linhas) { if (!porOV.has(l.ov_id)) porOV.set(l.ov_id, { numero: l.ov_numero, itens: 0, total: 0, chegou: 0, pedido: 0 }); const o = porOV.get(l.ov_id); o.itens++; o.total += Number(l.total_brl || 0); o.pedido += Number(l.quantidade); o.chegou += Math.min(Number(l.qtd_entregue), Number(l.quantidade)); }
+      const cps = new Map();
+      for (const r of rateios) if (r.notas_fiscais?.cps) cps.set(r.notas_fiscais.cps.id, r.notas_fiscais.cps);
+      return h('div', { class: 'cartao corrente' },
+        elo('Célula de crédito', celInfo.length ? celInfo.map((c) => h('div', {}, link(`creditos.html`, `PTRES ${c.ptres} · ${c.natureza} · PI ${c.pi || '—'}`), ` — ${c.origem || 'sem origem'} — recebido ${R(c.recebido)}`))
+          : [h('span', { class: 'ajuda' }, emp?.solemps?.celula_credito ? `Texto da SOLEMP: ${emp.solemps.celula_credito} (ligue a célula na SOLEMP)` : 'Nenhuma célula ligada')]),
+        elo('SOLEMP', emp?.solemps ? [h('div', {}, link('solemps.html', emp.solemps.codigo), ` — ${emp.solemps.situacao} — ${R(emp.solemps.valor)}`)] : [h('span', { class: 'ajuda' }, 'Sem SOLEMP ligada')]),
+        elo('Empenho', [h('div', {}, link(`empenho.html?id=${empenhoId}`, h('strong', {}, e.numero)), ` — ${emp?.fornecedores?.nome_curto || ''} — natureza ${e.natureza}`),
+          h('div', { class: 'ajuda' }, `Valor ${R(e.valor_atual)} · pago ${R(e.pago)} · reservado ${R(e.reservado)} · saldo real ${R(e.saldo_real)} · saldo futuro ${R(e.saldo_futuro)}`)]),
+        elo('OVs (NE prevista)', porOV.size ? [...porOV.entries()].map(([id, o]) => h('div', {}, link(`ov.html?id=${id}`, `OV ${o.numero}`),
+          ` — ${o.itens} itens — ${R(o.total)} — chegou ${formatarNumero(o.pedido ? (100 * o.chegou) / o.pedido : 0, 0)}% das peças`)) : [h('span', { class: 'ajuda' }, 'Nenhum item de OV reservado nesta NE')]),
+        elo('Notas fiscais pagas', rateios.length ? rateios.map((r) => h('div', {}, link(`nota.html?id=${r.notas_fiscais.id}`, `NF ${r.notas_fiscais.numero}`),
+          ` — ${formatarData(r.notas_fiscais.emissao)} — desta NE ${R(r.valor)} de ${R(r.notas_fiscais.valor)}`)) : [h('span', { class: 'ajuda' }, 'Nenhuma nota paga com esta NE')]),
+        elo('CPs', cps.size ? [...cps.values()].map((c) => h('div', {}, link(`cps.html`, `CP ${c.numero}`), ` — ${c.situacao}`)) : [h('span', { class: 'ajuda' }, 'Nenhuma CP')]));
+    }
+
+    async function rastrear() {
+      const t = $('#busca').value.trim();
+      if (!t) return;
+      $('#resultado').replaceChildren(h('p', { class: 'ajuda' }, 'Procurando…'));
+      try {
+        const ids = await empenhosDe(t);
+        if (!ids.length) return $('#resultado').replaceChildren(h('div', { class: 'vazio' }, 'Nada encontrado com esse número.'));
+        $('#resultado').replaceChildren(h('p', {}, `${ids.length} empenho(s) na corrente.`), ...(await Promise.all(ids.slice(0, 10).map(corrente))));
+      } catch (e) { aviso(e.message, 'erro'); }
+    }
+    $('#ir').addEventListener('click', rastrear);
+    $('#busca').addEventListener('keydown', (e) => { if (e.key === 'Enter') rastrear(); });
+    const inicial = new URLSearchParams(location.search).get('n');
+    if (inicial) { $('#busca').value = inicial; rastrear(); }
+  </script>
+</body>
+</html>

@@ -3,7 +3,7 @@ import { sair } from './api.js';
 
 const PAGINAS = [
   ['painel', 'Painel'], ['creditos', 'Créditos'], ['solemps', 'SOLEMP'], ['empenhos', 'Empenhos'], ['ovs', 'OVs'],
-  ['notas', 'Notas fiscais'], ['cps', 'CP'], ['cadastros', 'Cadastros'],
+  ['notas', 'Notas fiscais'], ['cps', 'CP'], ['rastreio', 'Rastreio'], ['cadastros', 'Cadastros'],
 ];
 
 export function montarMenu(paginaAtual, perfil) {

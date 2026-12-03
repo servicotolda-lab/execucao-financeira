@@ -25,5 +25,9 @@ do $$ begin
   if (select numero_cotacao || '|' || numero_ov from public.ovs where numero = '21530321 - 6800785') <> '21530321|6800785' then raise exception 'FALHOU: separar CT e OV antigas'; end if;
   perform celula_id from public.solemps limit 1;
 end $$;
+update public.ov_linhas set situacao = 'entregue' where id = '0b000000-0000-0000-0000-000000000041';
+do $$ begin
+  if (select perc_qtd from public.v_ov_resumo where ov_id = '0a000000-0000-0000-0000-000000000041') <> 100 then raise exception 'FALHOU: item marcado Entregue à mão conta 100%%'; end if;
+end $$;
 select 'OK 014_cotacao_ov' as resultado;
 rollback;

@@ -66,13 +66,14 @@
     }
 
     const pct = (v) => h('div', { class: 'progresso' }, h('span', { style: `width:${Math.min(Number(v) || 0, 100)}%` }), h('em', {}, `${formatarNumero(v, 0)}%`));
+    const RANK = { aberta: 0, concluida: 1, cancelada: 2 };
     function desenharOVs() {
       const b = $('#busca').value.trim().toUpperCase();
       const st = $('#status').value;
       const lista = ovs.filter((o) => (!b || (o.numero || '').toUpperCase().includes(b)) && (!$('#fornecedor').value || o.fornecedor_id === $('#fornecedor').value)
         && (!$('#aba').value || o.aba === $('#aba').value)
         && (!st || (st === 'pendentes' ? o.qtd_entregue < o.qtd_pedida : st === 'entregue' ? o.qtd_pedida > 0 && o.qtd_entregue >= o.qtd_pedida : itensOV.some((l) => l.ov_id === o.ov_id && l.situacao === st))))
-        .sort((x, y) => String(y.aba || '').localeCompare(String(x.aba || '')) || String(x.numero).localeCompare(String(y.numero)));
+        .sort((x, y) => (RANK[x.situacao_ov] ?? 0) - (RANK[y.situacao_ov] ?? 0) || String(y.aba || '').localeCompare(String(x.aba || '')) || String(x.numero).localeCompare(String(y.numero)));
       if (!lista.length) return $('#lista').replaceChildren(h('div', { class: 'vazio' }, 'Nenhuma OV.'));
       $('#lista').replaceChildren(h('table', {},
         h('thead', {}, h('tr', {}, ['Cotação', 'OV', 'Situação', 'Aba / ano', 'Fornecedor', 'Itens', '% chegou (peças)', '% entregue (valor)', 'Atrasados', 'Próxima previsão', 'Total R$'].map((t, i) => h('th', { class: [5, 8, 10].includes(i) ? 'num' : '' }, t)))),

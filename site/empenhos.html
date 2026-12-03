@@ -24,6 +24,7 @@
     import { montarMenu } from './js/menu.js';
     import { h, $, classeValor } from './js/ui.js';
     import { formatarMoeda, formatarData } from './js/formato.js';
+    import { agruparEmpenhos } from './js/painel-dados.js';
 
     const perfil = await exigirLogin();
     montarMenu('empenhos', perfil);
@@ -41,14 +42,18 @@
       $('#totais').replaceChildren(...[['Valor dos empenhos', 'valor_atual'], ['Pago', 'pago'], ['Reservado', 'reservado'], ['Saldo real', 'saldo_real'], ['Saldo futuro', 'saldo_futuro']]
         .map(([t, k]) => h('div', { class: 'numero' }, h('span', {}, t), h('strong', { class: classeValor(soma(k)) }, formatarMoeda(soma(k))))));
       if (!lista.length) return $('#lista').replaceChildren(h('div', { class: 'vazio' }, 'Nenhum empenho encontrado.'));
-      $('#lista').replaceChildren(h('table', {},
-        h('thead', {}, h('tr', {}, ['Número', 'Data', 'Fornecedor', 'Natureza', 'Finalidade', 'Valor', 'Pago', 'Reservado', 'Saldo real', 'Saldo futuro']
-          .map((t, i) => h('th', { class: i >= 5 ? 'num' : '' }, t)))),
-        h('tbody', {}, lista.map((e) => h('tr', { class: 'clicavel', onclick: () => location.href = `empenho.html?id=${e.empenho_id}` },
-          h('td', {}, e.numero, e.situacao !== 'ativo' ? h('span', { class: 'selo', style: 'margin-left:6px' }, e.situacao) : null),
-          h('td', {}, formatarData(e.data)), h('td', {}, nomeF[e.fornecedor_id] || ''), h('td', {}, NAT[e.natureza] || e.natureza),
-          h('td', {}, e.finalidade || ''),
-          ...['valor_atual', 'pago', 'reservado', 'saldo_real', 'saldo_futuro'].map((k) => h('td', { class: `num ${classeValor(e[k])}` }, formatarMoeda(e[k]))))))));
+      const COL = ['valor_atual', 'pago', 'reservado', 'saldo_real', 'saldo_futuro'];
+      const somaCols = (sm) => [sm.empenhado, sm.pago, sm.reservado, sm.saldo_real, sm.saldo_futuro].map((v) => h('td', { class: `num ${classeValor(v)}` }, h('strong', {}, formatarMoeda(v))));
+      $('#lista').replaceChildren(...agruparEmpenhos(lista, nomeF).map((emp) => h('details', { class: 'grupo-empresa', open: true },
+        h('summary', {}, h('strong', {}, emp.empresa), ` — ${emp.soma.qtd} empenhos — saldo futuro ${formatarMoeda(emp.soma.saldo_futuro)}`),
+        h('div', { class: 'tabela-rolagem' }, h('table', {},
+          h('thead', {}, h('tr', {}, ['Número', 'Data', 'Finalidade', 'Valor', 'Pago', 'Reservado', 'Saldo real', 'Saldo futuro'].map((t, i) => h('th', { class: i >= 3 ? 'num' : '' }, t)))),
+          ...emp.grupos.map((g) => h('tbody', {},
+            h('tr', { class: 'subtotal' }, h('td', { colspan: 3 }, h('strong', {}, `${g.ano} · ${g.rotulo}`), ` (${g.empenhos.length})`), ...somaCols(g.soma)),
+            ...g.empenhos.map((e) => h('tr', { class: 'clicavel', onclick: () => location.href = `empenho.html?id=${e.empenho_id}` },
+              h('td', {}, e.numero, e.situacao !== 'ativo' ? h('span', { class: 'selo', style: 'margin-left:6px' }, e.situacao) : null),
+              h('td', {}, formatarData(e.data)), h('td', {}, e.finalidade || ''),
+              ...COL.map((k) => h('td', { class: `num ${classeValor(e[k])}` }, formatarMoeda(e[k]))))))))))));
     }
     for (const id of ['busca', 'fornecedor', 'situacao']) $('#' + id).addEventListener('input', desenhar);
     desenhar();

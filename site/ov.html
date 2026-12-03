@@ -113,7 +113,7 @@
         cartao('Já chegou (peças)', `${formatarNumero(r.qtd_entregue, 0)} de ${formatarNumero(r.qtd_pedida, 0)}`, pct(r.perc_qtd)),
         cartao('Ainda vindo (peças)', formatarNumero(r.qtd_pedida - r.qtd_entregue, 0), pct(100 - r.perc_qtd)),
         cartao('Valor já entregue', formatarMoeda(r.valor_entregue), pct(r.perc_valor)),
-        cartao(`Total da OV (${moeda})`, formatarMoeda(r.total_moeda, moeda), h('small', {}, r.total_brl != null ? formatarMoeda(r.total_brl) : 'sem PTAX: total em R$ pendente')),
+        cartao('Total da OV (R$)', r.total_brl != null ? formatarMoeda(r.total_brl) : 'sem PTAX', h('small', {}, moeda === 'BRL' ? '' : `${formatarMoeda(r.total_moeda, moeda)} · PTAX ${r.ptax ? formatarNumero(r.ptax, 4) : 'não informado'}`)),
         cartao('Atrasados', formatarNumero(r.itens_atrasados, 0), h('small', {}, r.proxima_entrega ? `Próxima previsão: ${formatarData(r.proxima_entrega)}` : '')));
     }
 
@@ -129,15 +129,16 @@
     function tabelaItens(lista) {
       const m = ov.moeda;
       return h('table', { class: 'planilha' },
-        h('thead', {}, h('tr', {}, ['Item', 'Designação', 'Ref. encomendada', 'Ref. confirmada', 'Qtd.', 'Chegou', 'Falta', '% chegou', 'Previsão', 'Atraso', `Unit. (${m})`, `Total (${m})`, 'Total R$', 'NE prevista', 'NF', 'Status']
-          .map((t, i) => h('th', { class: [4, 5, 6, 9, 10, 11, 12].includes(i) ? 'num' : '' }, t)))),
+        h('thead', {}, h('tr', {}, ['Item', 'Designação', 'Ref. encomendada', 'Ref. confirmada', 'Qtd.', 'Chegou', 'Falta', '% chegou', 'Previsão', 'Atraso', 'Unit. R$', 'Total R$', `Unit. (${m})`, `Total (${m})`, 'NE prevista', 'NF', 'Status']
+          .map((t, i) => h('th', { class: [4, 5, 6, 9, 10, 11, 12, 13].includes(i) ? 'num' : '' }, t)))),
         h('tbody', {}, lista.map((l) => h('tr', { class: `clicavel${l.situacao === 'cancelado' ? ' cancelado' : ''}`, onclick: () => abrirItem(l) },
           h('td', {}, l.item_numero || ''), h('td', {}, l.nomenclatura || ''), h('td', {}, l.pn || ''), h('td', {}, l.ref_confirmada || ''),
           h('td', { class: 'num' }, formatarNumero(l.quantidade, 0)), h('td', { class: 'num' }, formatarNumero(l.qtd_entregue, 0)),
           h('td', { class: 'num' }, l.qtd_falta > 0 ? h('strong', {}, formatarNumero(l.qtd_falta, 0)) : '0'), h('td', {}, l.situacao === 'cancelado' ? '' : pct(l.perc_entregue)),
           h('td', {}, formatarData(l.previsao_entrega)), h('td', { class: 'num' }, l.dias_atraso > 0 ? h('span', { class: 'selo vermelho' }, `${l.dias_atraso} d`) : ''),
-          h('td', { class: 'num' }, formatarMoeda(l.preco_unit_moeda, m)), h('td', { class: 'num' }, formatarMoeda(l.total_moeda, m)),
-          h('td', { class: 'num' }, l.total_brl != null ? formatarMoeda(l.total_brl) : '—'), h('td', {}, l.ne_prevista || ''), h('td', {}, l.notas || ''),
+          h('td', { class: 'num' }, l.total_brl != null ? formatarMoeda(Math.round((l.total_brl / l.quantidade) * 100) / 100) : '—'), h('td', { class: 'num' }, l.total_brl != null ? h('strong', {}, formatarMoeda(l.total_brl)) : '—'),
+          h('td', { class: 'num suave' }, formatarMoeda(l.preco_unit_moeda, m)), h('td', { class: 'num suave' }, formatarMoeda(l.total_moeda, m)),
+          h('td', {}, l.ne_prevista || ''), h('td', {}, l.notas || ''),
           h('td', {}, h('span', { class: `selo ${COR_SIT[l.situacao]}` }, NOME_SIT[l.situacao]))))));
     }
     function desenharTabela() {

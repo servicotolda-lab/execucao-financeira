@@ -64,3 +64,13 @@ test('por mês: o que chegou (emissão da nota) e o que foi pago (data da CP env
   assert.equal(r.pago[1], 107);
   assert.equal(r.pago[2], 0);
 });
+
+import { agruparEmpenhos } from '../site/js/painel-dados.js';
+test('empenhos agrupados por empresa, depois por ano (mais novo primeiro) e tipo', () => {
+  const g = agruparEmpenhos(empenhos, { H: 'Helibras', S: 'Safran' });
+  assert.deepEqual(g.map((x) => x.empresa), ['Helibras', 'Safran']);
+  assert.deepEqual(g[0].grupos.map((x) => `${x.ano} ${x.rotulo}`), ['2026 Sobressalentes (30)', '2026 Serviço (39)']);
+  assert.deepEqual(g[1].grupos.map((x) => `${x.ano} ${x.rotulo}`), ['2026 Permanente (52)', '2025 Sobressalentes (30)']);
+  assert.equal(g[0].grupos[0].soma.saldo_real, 600);
+  assert.equal(g[0].soma.empenhado, 1500);
+});

@@ -25,18 +25,7 @@
       <p class="ajuda">Nota de transporte não entra: peça à empresa a nota de venda/prestação para pagamento.</p>
       <div class="acoes"><button id="salvar">Salvar nota</button><button id="apagar" class="perigo" hidden>Apagar nota</button></div>
     </div>
-    <div id="detalhes" hidden>
-      <h2>Pagamento: de quais empenhos sai o dinheiro</h2>
-      <p class="ajuda">A soma tem que fechar com o valor da nota. Use o empenho que for mais vantajoso, mesmo que a OV tenha reservado outro.</p>
-      <div id="selo-rateio"></div>
-      <div class="tabela-rolagem" style="margin-top:8px" id="rateios"></div>
-      <div class="barra" style="margin-top:8px">
-        <label style="flex:1">Empenho <select id="rat-empenho"></select></label>
-        <label>Valor (R$) <input id="rat-valor" inputmode="decimal"></label>
-        <button id="ratear">Incluir</button>
-        <button id="completar" class="secundario">Preencher com o que falta</button>
-      </div>
-
+    <div id="itens-nota" hidden>
       <h2>Itens da nota</h2>
       <p class="ajuda">Lance todos os itens da nota. Para cada PN da nota: digite o PN, o app mostra em quais OVs ele está faltando (a mais antiga primeiro), e você diz quanto veio. A entrega é baixada na OV e o que falta continua aberto para as próximas notas. Itens sem OV: use o quadro de baixo.</p>
       <div id="selo-itens"></div>
@@ -48,7 +37,7 @@
         <div id="rec-escolhidos"></div>
         <div class="acoes"><button id="rec-lancar" hidden>Lançar na nota os itens escolhidos</button></div>
       </div>
-      <div class="cartao" style="margin-top:8px">
+      <div class="cartao" style="margin-top:8px" id="card-sem-ov" hidden>
         <strong>Item sem OV</strong>
         <div class="grade" style="margin-top:8px">
           <label>PN (se não vier de OV) <input id="ent-pn" list="pns-nota"></label>
@@ -59,6 +48,19 @@
         </div>
         <datalist id="pns-nota"></datalist>
         <div class="acoes"><button id="entregar">Incluir item</button></div>
+      </div>
+
+    </div>
+    <div id="detalhes" hidden>
+      <h2>Pagamento: de quais empenhos sai o dinheiro</h2>
+      <p class="ajuda">A soma tem que fechar com o valor da nota. Use o empenho que for mais vantajoso, mesmo que a OV tenha reservado outro.</p>
+      <div id="selo-rateio"></div>
+      <div class="tabela-rolagem" style="margin-top:8px" id="rateios"></div>
+      <div class="barra" style="margin-top:8px">
+        <label style="flex:1">Empenho <select id="rat-empenho"></select></label>
+        <label>Valor (R$) <input id="rat-valor" inputmode="decimal"></label>
+        <button id="ratear">Incluir</button>
+        <button id="completar" class="secundario">Preencher com o que falta</button>
       </div>
 
       <h2>Documentos para a certificação</h2>
@@ -86,7 +88,7 @@
     $('#cp_id').append(h('option', { value: '' }, '— ainda sem CP —'), ...cps.map((c) => h('option', { value: c.id }, `CP ${c.numero} (${c.situacao.replace('_', ' ')})`)));
     const filtrarCnpj = () => $('#cnpj_emissor').replaceChildren(h('option', { value: '' }, '—'),
       ...cnpjs.filter((c) => c.fornecedor_id === $('#fornecedor_id').value).map((c) => h('option', { value: c.cnpj }, `${mostrarCampo({ tipo: 'cnpj' }, c.cnpj)} (${c.tipo})`)));
-    $('#fornecedor_id').addEventListener('change', filtrarCnpj);
+    $('#fornecedor_id').addEventListener('change', () => { filtrarCnpj(); if (!id) { escolhidos.clear(); $('#itens-nota').hidden = !$('#fornecedor_id').value; carregarPendentes(); } });
 
     $('#salvar').addEventListener('click', async () => {
       const reg = { fornecedor_id: $('#fornecedor_id').value, cnpj_emissor: $('#cnpj_emissor').value || null, numero: $('#numero').value.trim(),
@@ -96,7 +98,11 @@
       if (reg.chave_acesso && reg.chave_acesso.length !== 44) return aviso('A chave de acesso tem 44 dígitos.', 'erro');
       if (id) reg.id = id;
       const r = await tentar(() => salvar('notas_fiscais', reg), 'Nota salva.');
-      if (r && !id) { location.href = `nota.html?id=${r.id}`; return; }
+      if (r && !id) {
+        if (escolhidos.size) await tentar(() => inserirVarios('nota_linhas', [...escolhidos.entries()].map(([ovLinhaId, d]) => ({ nota_id: r.id, ov_linha_id: ovLinhaId,
+          quantidade: d.qtd, valor: d.valor, valor_unitario: Math.round((d.valor / d.qtd) * 10000) / 10000 }))), `${escolhidos.size} itens lançados.`);
+        location.href = `nota.html?id=${r.id}`; return;
+      }
       if (r) carregar();
     });
     $('#apagar').addEventListener('click', async () => {
@@ -112,7 +118,7 @@
       $('#fornecedor_id').value = nota.fornecedor_id; filtrarCnpj();
       for (const c of ['cnpj_emissor', 'numero', 'tipo', 'cp_id', 'chave_acesso', 'obs']) $('#' + c).value = nota[c] ?? '';
       $('#emissao').value = formatarData(nota.emissao); $('#valor').value = formatarNumero(nota.valor);
-      $('#detalhes').hidden = false; $('#apagar').hidden = false;
+      $('#detalhes').hidden = false; $('#apagar').hidden = false; $('#itens-nota').hidden = false; $('#card-sem-ov').hidden = false;
 
       const [empenhos, entregues] = await Promise.all([
         listar('v_empenho_saldo', { filtros: { fornecedor_id: nota.fornecedor_id }, ordem: 'numero' }),
@@ -198,7 +204,8 @@
     let pendentes = [];
     const escolhidos = new Map();
     async function carregarPendentes() {
-      pendentes = (await listarTudo('v_ov_planilha', { filtros: { fornecedor_id: nota.fornecedor_id } })).filter((l) => l.qtd_falta > 0);
+      const forn = nota?.fornecedor_id || $('#fornecedor_id').value;
+      pendentes = forn ? (await listarTudo('v_ov_planilha', { filtros: { fornecedor_id: forn } })).filter((l) => l.qtd_falta > 0) : [];
       desenharBusca(); desenharEscolhidos();
     }
     function desenharBusca() {
@@ -228,7 +235,8 @@
         }))) : h('div', { class: 'vazio' }, 'Esse PN não está faltando em nenhuma OV deste fornecedor. Se for item sem OV, use o quadro "Item sem OV".'));
     }
     function desenharEscolhidos() {
-      $('#rec-lancar').hidden = !escolhidos.size;
+      $('#rec-lancar').hidden = !escolhidos.size || !id;
+      if (!id && escolhidos.size && !$('#valor').value.trim()) $('#valor').placeholder = `soma dos itens: ${formatarNumero([...escolhidos.values()].reduce((t, d) => t + d.valor, 0))}`;
       $('#rec-escolhidos').replaceChildren(escolhidos.size ? h('div', {}, h('p', {}, h('strong', {}, `Escolhidos para esta nota (${escolhidos.size})`)),
         h('table', {}, h('tbody', {}, [...escolhidos.entries()].map(([k, d]) => h('tr', {}, h('td', {}, `OV ${d.linha.ov_numero} · item ${d.linha.item_numero || ''} · ${d.linha.pn || d.linha.nomenclatura || ''}`),
           h('td', { class: 'num' }, `${formatarNumero(d.qtd, 0)} un.`), h('td', { class: 'num' }, formatarMoeda(d.valor)),

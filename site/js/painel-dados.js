@@ -78,3 +78,20 @@ export function chegouEPagoPorMes(notas, cps, ano) {
   }
   return r;
 }
+
+// Lista de empenhos: por empresa; dentro dela por ano (mais novo primeiro) e tipo (30, 39, outros, 52).
+export function agruparEmpenhos(empenhos, nomePorId) {
+  const empresas = new Map();
+  for (const e of empenhos) {
+    const empresa = nomePorId[e.fornecedor_id] || 'Sem fornecedor';
+    if (!empresas.has(empresa)) empresas.set(empresa, { empresa, soma: vazio(), grupos: new Map() });
+    const emp = empresas.get(empresa);
+    const ano = String(e.numero).slice(0, 4), tipo = tipoDaNatureza(e.natureza);
+    const chave = `${ano}|${tipo === 'outros' ? e.natureza : tipo}`;
+    if (!emp.grupos.has(chave)) emp.grupos.set(chave, { ano, tipo, rotulo: rotuloTipo(e.natureza), empenhos: [], soma: vazio() });
+    const g = emp.grupos.get(chave);
+    g.empenhos.push(e); somar(g.soma, e); somar(emp.soma, e);
+  }
+  return [...empresas.values()].sort((a, b) => a.empresa.localeCompare(b.empresa)).map((emp) => ({ ...emp,
+    grupos: [...emp.grupos.values()].sort((a, b) => b.ano.localeCompare(a.ano) || ORDEM_TIPO[a.tipo] - ORDEM_TIPO[b.tipo]) }));
+}

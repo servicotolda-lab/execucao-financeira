@@ -49,7 +49,7 @@ do $$ begin
   if (select count(*) from public.v_item_historico where pn = 'PN-T1') <> 1 then raise exception 'FALHOU: histórico do item'; end if;
 end $$;
 
--- Nota com rateio que não fecha não deixa a CP ser enviada
+-- Nota com rateio que não fecha: a CP pode ser enviada mesmo assim (vira aviso em Pendências)
 insert into public.cps (id, numero, data, situacao) values ('0c000000-0000-0000-0000-000000000001', '99/2026', '2026-04-05', 'montando');
 insert into public.notas_fiscais (id, numero, fornecedor_id, emissao, valor, tipo, cp_id)
 select 'f0000000-0000-0000-0000-000000000002', '999002', id, '2026-04-02', 1200, 'material', '0c000000-0000-0000-0000-000000000001' from public.fornecedores where nome_curto = 'Helibras';
@@ -59,17 +59,10 @@ insert into public.nota_rateios (nota_id, empenho_id, valor) values
 do $$ begin
   if (select situacao_rateio from public.v_nota_situacao where nota_id = 'f0000000-0000-0000-0000-000000000002') <> 'incompleto' then raise exception 'FALHOU: rateio incompleto'; end if;
   update public.cps set situacao = 'enviada' where id = '0c000000-0000-0000-0000-000000000001';
-  raise exception 'FALHOU: CP enviada com rateio incompleto';
-exception when raise_exception then
-  if sqlerrm like 'FALHOU%' then raise; end if;
 end $$;
 
--- OV em euro sem PTAX é recusada
-do $$ begin
-  insert into public.ovs (numero, fornecedor_id, data, moeda) select 'OV-T2', id, '2026-03-01', 'EUR' from public.fornecedores limit 1;
-  raise exception 'FALHOU: aceitou OV em euro sem PTAX';
-exception when check_violation then null;
-end $$;
+-- OV em euro sem PTAX é aceita (PTAX pode chegar depois)
+insert into public.ovs (numero, fornecedor_id, data, moeda) select 'OV-T2', id, '2026-03-01', 'EUR' from public.fornecedores limit 1;
 
 -- Usuário inativo não vê as visões
 insert into auth.users (id, email, aud, role) values ('00000000-0000-0000-0000-0000000000e2', 'inativo@teste.local', 'authenticated', 'authenticated');

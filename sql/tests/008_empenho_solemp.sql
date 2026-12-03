@@ -1,11 +1,8 @@
 begin;
 insert into public.solemps (id, codigo, data, valor, situacao) values ('50000000-0000-0000-0000-000000000001', '85900-9999/2026', '2026-05-01', 1000, 'centro_intendencia');
-do $$ begin
-  insert into public.empenhos (numero, data, natureza, valor_inicial, fornecedor_id)
-  select '2026NE999991', '2026-05-07', '339030', 1000, id from public.fornecedores limit 1;
-  raise exception 'FALHOU: aceitou empenho de 2026 sem SOLEMP';
-exception when raise_exception then if sqlerrm like 'FALHOU%' then raise; end if;
-end $$;
+-- Empenho de 2026 sem SOLEMP é aceito (vira aviso em Pendências)
+insert into public.empenhos (numero, data, natureza, valor_inicial, fornecedor_id)
+select '2026NE999991', '2026-05-07', '339030', 1000, id from public.fornecedores limit 1;
 insert into public.empenhos (numero, data, natureza, valor_inicial, fornecedor_id, solemp_id)
 select '2026NE999992', '2026-05-07', '339030', 1000, id, '50000000-0000-0000-0000-000000000001' from public.fornecedores limit 1;
 do $$ begin

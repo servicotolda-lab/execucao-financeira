@@ -71,9 +71,17 @@
           { nome: 'pn', rotulo: 'PN', obrigatorio: true },
           { nome: 'nomenclatura', rotulo: 'Nomenclatura', obrigatorio: true, largo: true },
           { nome: 'unidade', rotulo: 'Unidade', exemplo: 'UN' } ] },
+      assinantes: { tabela: 'assinantes', titulo: 'Quem assina os documentos (TERD, certificados, justificativa)', ordem: 'ordem',
+        campos: [
+          { nome: 'rotulo', rotulo: 'Função', obrigatorio: true, largo: true },
+          { nome: 'nome', rotulo: 'Nome', obrigatorio: true },
+          { nome: 'posto', rotulo: 'Posto / graduação' },
+          { nome: 'cpf', rotulo: 'CPF (sai impresso no certificado)' },
+          { nome: 'cargo', rotulo: 'Cargo que aparece embaixo da assinatura', soFormulario: true },
+          { nome: 'funcao', rotulo: 'Código interno (não mude)', soFormulario: true, obrigatorio: true } ] },
     };
     const NOMES = { origens: 'Origens', ptres: 'PTRES', fornecedores: 'Fornecedores', cnpjs: 'CNPJs',
-      contratos: 'Contratos', projetos: 'Projetos', itens: 'Itens' };
+      contratos: 'Contratos', projetos: 'Projetos', itens: 'Itens', assinantes: 'Assinantes' };
     const abas = document.getElementById('abas');
     const area = document.getElementById('area');
     function abrir(chave) {

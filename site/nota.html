@@ -64,6 +64,11 @@
       </div>
 
       <h2>Documentos para a certificação</h2>
+      <div class="cartao">
+        <strong>Gerar documentos desta nota</strong>
+        <p class="ajuda">Sai um arquivo .odt (abre no LibreOffice e no Word), já preenchido com contrato, NEs, nota, valor, itens e quem assina. O dia fica em branco para preencher na assinatura. Quem assina fica em Cadastros → Assinantes.</p>
+        <div class="acoes" id="gerar-docs"></div>
+      </div>
       <div class="cartao" id="documentos"></div>
     </div>
   </main>
@@ -76,6 +81,7 @@
     import { mostrarCampo } from './js/campos.js';
     import { documentosExigidos } from './js/documentos.js';
     import { pendentesDoPN } from './js/receber.js';
+    import { valoresDocumento, gerarODT, baixar } from './js/gerardocs.js';
     import { montarItemNota } from './js/notaitens.js';
 
     const perfil = await exigirLogin();
@@ -161,6 +167,7 @@
         const { data } = await sb.from('empenho_celulas').select('empenho_id, celulas_credito(origens(exige_docs_taquari))').in('empenho_id', rateios.map((r) => r.empenho_id));
         taquari = (data || []).some((x) => x.celulas_credito?.origens?.exige_docs_taquari);
       }
+      montarBotoesDocumentos(entregues);
       const marcados = nota.documentos || {};
       $('#documentos').replaceChildren(
         taquari ? h('p', { class: 'ajuda' }, 'Empenho de recurso da Taquari: entram os dois documentos extras.') : null,
@@ -200,6 +207,35 @@
         carregar();
       }
     });
+    // ---------- Gerar documentos ----------
+    async function montarBotoesDocumentos(entregues) {
+      const gerar = async (modelo, nomeArq, comLinhas = false) => {
+        const r = await tentar(async () => {
+          const ids = rateios.map((x) => x.empenho_id);
+          const [forn, emps, contratos, assinantes] = await Promise.all([
+            buscar('fornecedores', nota.fornecedor_id),
+            ids.length ? listar('empenhos', { select: 'id, numero, contrato_id' }).then((l) => l.filter((e) => ids.includes(e.id))) : [],
+            listar('contratos', { filtros: { fornecedor_id: nota.fornecedor_id } }),
+            listar('assinantes', { ordem: 'ordem' })]);
+          const contrato = contratos.find((c) => emps.some((e) => e.contrato_id === c.id)) || contratos[0];
+          const itens = entregues.map((e) => ({ nomenclatura: e.ov_linhas?.descricao || e.ov_linhas?.itens?.nomenclatura || e.itens?.nomenclatura || e.descricao,
+            pn: e.ov_linhas?.itens?.pn || e.itens?.pn, quantidade: e.quantidade }));
+          const v = valoresDocumento({ nota, fornecedor: forn, contrato, empenhos: emps.map((e) => e.numero), itens, assinantes });
+          if (!emps.length) aviso('Atenção: a nota ainda não tem empenho escolhido; o campo de NE vai sair em branco.', 'erro');
+          baixar(await gerarODT(modelo, v, comLinhas ? [{ NF: v.NF, EMISSAO: v.EMISSAO, VALOR: v.VALOR, EMPENHOS: v.EMPENHOS }] : null), nomeArq);
+          return true;
+        });
+        return r;
+      };
+      const nf = nota.numero;
+      $('#gerar-docs').replaceChildren(
+        h('button', { onclick: () => gerar('terd.odt', `TERD NF ${nf}.odt`) }, 'TERD'),
+        nota.tipo === 'servico'
+          ? h('button', { onclick: () => gerar('cert_servico.odt', `Certificado de Prestação de Serviço NF ${nf}.odt`) }, 'Certificado de Prestação de Serviço')
+          : h('button', { onclick: () => gerar('cert_bens.odt', `Certificado de Recebimento de Bens NF ${nf}.odt`) }, 'Certificado de Recebimento de Bens'),
+        h('button', { class: 'secundario', onclick: () => gerar('justificativa.odt', `Justificativa NF ${nf}.odt`, true) }, 'Justificativa (só desta nota)'));
+    }
+
     // ---------- Receber pelo PN ----------
     let pendentes = [];
     const escolhidos = new Map();

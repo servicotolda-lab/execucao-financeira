@@ -23,6 +23,7 @@
       <div id="notas-cp" hidden>
         <h2>Notas desta CP</h2>
         <div class="tabela-rolagem" id="lista-notas"></div>
+        <div class="acoes"><button id="justificativas" class="secundario">Gerar Justificativas (uma por empresa)</button></div>
         <div class="barra" style="margin-top:8px"><label style="flex:1">Incluir nota sem CP <select id="nota-livre"></select></label><button id="incluir">Incluir</button></div>
       </div>
     </div>
@@ -33,6 +34,8 @@
     import { montarMenu } from './js/menu.js';
     import { h, $, aviso, tentar } from './js/ui.js';
     import { formatarMoeda, formatarData, lerDataBR } from './js/formato.js';
+    import { valoresDocumento, gerarODT, baixar } from './js/gerardocs.js';
+    import { sb } from './js/api.js';
 
     const perfil = await exigirLogin();
     montarMenu('cps', perfil);
@@ -76,6 +79,22 @@
       const r = await tentar(() => salvar('cps', reg), 'CP salva.');
       if (r) { await carregar(); abrir(r); }
     });
+    $('#justificativas').addEventListener('click', () => tentar(async () => {
+      const { data: notas, error } = await sb.from('notas_fiscais').select('id, numero, emissao, valor, cnpj_emissor, fornecedor_id, fornecedores(razao_social, nome_curto), nota_rateios(empenhos(numero))').eq('cp_id', editando.id).order('emissao');
+      if (error) throw new Error(error.message);
+      if (!notas.length) throw new Error('Esta CP ainda não tem notas.');
+      const assinantes = await listar('assinantes', { ordem: 'ordem' });
+      const porEmpresa = new Map();
+      for (const n of notas) { if (!porEmpresa.has(n.fornecedor_id)) porEmpresa.set(n.fornecedor_id, []); porEmpresa.get(n.fornecedor_id).push(n); }
+      for (const lista of porEmpresa.values()) {
+        const linhas = lista.map((n) => valoresDocumento({ nota: n, fornecedor: n.fornecedores, empenhos: n.nota_rateios.map((r) => r.empenhos.numero), assinantes }));
+        const v = { ...linhas[0] };
+        baixar(await gerarODT('justificativa.odt', v, linhas.map((l) => ({ NF: l.NF, EMISSAO: l.EMISSAO, VALOR: l.VALOR, EMPENHOS: l.EMPENHOS }))),
+          `Justificativa CP ${editando.numero.replace('/', '-')} ${lista[0].fornecedores.nome_curto}.odt`);
+      }
+      return true;
+    }, 'Justificativas geradas.'));
+
     async function carregar() {
       const cps = await listar('cps', { select: 'id, numero, nup, data, situacao, obs, notas_fiscais(valor)', ordem: 'data', asc: false });
       $('#lista').replaceChildren(cps.length ? h('table', {},

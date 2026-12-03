@@ -39,3 +39,28 @@ test('notas por mês do ano, material e serviço separados', () => {
   assert.equal(r.material[2], 10);
   assert.equal(r.material[1], 0);
 });
+
+import { rotuloTipo, saldosPorEmpresaTipo, chegouEPagoPorMes } from '../site/js/painel-dados.js';
+
+test('rótulo do tipo: 30 sobressalentes, 39 serviço, 52 permanente, outros pelo código', () => {
+  assert.equal(rotuloTipo('339030'), 'Sobressalentes (30)');
+  assert.equal(rotuloTipo('339039'), 'Serviço (39)');
+  assert.equal(rotuloTipo('449052'), 'Permanente (52)');
+  assert.equal(rotuloTipo('339014'), 'Natureza 339014');
+});
+
+test('saldo por empresa e tipo, cada um separado; permanente só aparece se tiver saldo', () => {
+  const lista = saldosPorEmpresaTipo([...empenhos, emp('2026NE5', '449052', 'H', 100, 100, 0)], [{ id: 'H', nome_curto: 'Helibras' }, { id: 'S', nome_curto: 'Safran' }]);
+  assert.deepEqual(lista.map((x) => `${x.empresa} ${x.rotulo}`), ['Helibras Sobressalentes (30)', 'Helibras Serviço (39)', 'Safran Sobressalentes (30)', 'Safran Permanente (52)']);
+  assert.equal(lista[0].saldo_real, 600);
+  assert.equal(lista[3].saldo_real, 200);
+});
+
+test('por mês: o que chegou (emissão da nota) e o que foi pago (data da CP enviada ou paga)', () => {
+  const cps = [{ id: 'c1', data: '2026-02-05', situacao: 'enviada' }, { id: 'c2', data: '2026-03-01', situacao: 'montando' }];
+  const r = chegouEPagoPorMes([{ emissao: '2026-01-10', valor: 100, cp_id: 'c1' }, { emissao: '2026-02-01', valor: 40, cp_id: 'c2' }, { emissao: '2025-12-01', valor: 7, cp_id: 'c1' }], cps, 2026);
+  assert.equal(r.chegou[0], 100);
+  assert.equal(r.chegou[1], 40);
+  assert.equal(r.pago[1], 107);
+  assert.equal(r.pago[2], 0);
+});

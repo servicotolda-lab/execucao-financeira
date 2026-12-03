@@ -9,7 +9,7 @@
 <body>
   <main>
     <p><a href="ovs.html">← OVs e cotações</a></p>
-    <h1><span id="titulo">Nova cotação / OV</span> <span id="etapa" class="selo"></span></h1>
+    <h1><span id="titulo">Nova cotação / OV</span> <span id="etapa" class="selo"></span> <span id="situacao-ov" class="selo" hidden></span></h1>
 
     <div class="cartao">
       <div class="grade">
@@ -39,7 +39,7 @@
       <h2>Itens</h2>
       <div class="barra">
         <label style="flex:1">Buscar (Item nº, designação ou referência) <input id="busca"></label>
-        <label>Mostrar <select id="filtro"><option value="">Todos</option><option value="pendentes">Faltando chegar</option><option value="atrasados">Atrasados</option><option value="entregue">Entregues</option><option value="cancelado">Cancelados</option></select></label>
+        <label>Mostrar <select id="filtro"><option value="">Todos</option><option value="atrasados">Só atrasados</option><option value="parcial">Só parciais</option></select></label>
         <button id="novo">Novo item</button>
       </div>
       <div class="tabela-rolagem" id="tabela"></div>
@@ -49,7 +49,7 @@
     <dialog id="dlg">
       <h2 id="dlg-titulo">Item</h2>
       <div class="grade">
-        <label>Item nº <input data-f="item_numero"></label>
+        <label>Item (Item O / Item D) <input data-f="item_numero" placeholder="10"><small>Número do item na OV da empresa.</small></label>
         <label>Qtd. pedida * <input data-f="quantidade" inputmode="decimal"></label>
         <label style="grid-column:1/-1">Designação * <input data-f="descricao"></label>
         <label>Ref. encomendada (PN) <input data-f="pn" list="pns"></label>
@@ -63,7 +63,7 @@
         <label style="grid-column:1/-1">Observação / cobrança <input data-f="obs"></label>
       </div>
       <p class="ajuda" id="dlg-entregas"></p>
-      <div class="acoes"><button id="dlg-salvar">Salvar item</button><button id="dlg-apagar" class="perigo">Apagar item</button><button id="dlg-fechar" class="secundario">Fechar</button></div>
+      <div class="acoes"><button id="dlg-salvar">Salvar item</button><button id="dlg-cancelar" class="perigo">Cancelar item (não vai vir)</button><button id="dlg-apagar" class="perigo">Apagar item</button><button id="dlg-fechar" class="secundario">Fechar</button></div>
     </dialog>
     <datalist id="pns"></datalist>
   </main>
@@ -121,30 +121,40 @@
     function filtrados() {
       const b = $('#busca').value.trim().toUpperCase(), f = $('#filtro').value;
       return linhas.filter((l) => (!b || [l.item_numero, l.nomenclatura, l.pn, l.ref_confirmada].some((x) => String(x || '').toUpperCase().includes(b)))
-        && (!f || (f === 'pendentes' ? l.qtd_falta > 0 : f === 'atrasados' ? l.dias_atraso > 0 : l.situacao === f)));
+        && (!f || (f === 'atrasados' ? l.dias_atraso > 0 : l.situacao === f)));
     }
-    const NOME_SIT = { aguardando: 'Aguardando', parcial: 'Parcial', entregue: 'Entregue', cancelado: 'Cancelado' };
-    const COR_SIT = { aguardando: 'amarelo', parcial: 'amarelo', entregue: 'verde', cancelado: '' };
-    function desenharTabela() {
-      const lista = filtrados();
-      const total = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
-      pagina = Math.min(pagina, total - 1);
-      const vis = lista.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
+    const NOME_SIT = { aguardando: 'Aguardando', parcial: 'Parcial', entregue: 'Entregue', cancelado: 'Cancelado — não vem' };
+    const COR_SIT = { aguardando: 'amarelo', parcial: 'amarelo', entregue: 'verde', cancelado: 'vermelho' };
+    const aberto = (l) => l.situacao !== 'cancelado' && l.situacao !== 'entregue' && l.qtd_falta > 0;
+    function tabelaItens(lista) {
       const m = ov.moeda;
-      $('#tabela').replaceChildren(lista.length ? h('table', { class: 'planilha' },
-        h('thead', {}, h('tr', {}, ['Item nº', 'Designação', 'Ref. encomendada', 'Ref. confirmada', 'Qtd.', 'Chegou', 'Falta', '% chegou', 'Previsão', 'Atraso', `Unit. (${m})`, `Total (${m})`, 'Total R$', 'NE prevista', 'NF', 'Status']
+      return h('table', { class: 'planilha' },
+        h('thead', {}, h('tr', {}, ['Item', 'Designação', 'Ref. encomendada', 'Ref. confirmada', 'Qtd.', 'Chegou', 'Falta', '% chegou', 'Previsão', 'Atraso', `Unit. (${m})`, `Total (${m})`, 'Total R$', 'NE prevista', 'NF', 'Status']
           .map((t, i) => h('th', { class: [4, 5, 6, 9, 10, 11, 12].includes(i) ? 'num' : '' }, t)))),
-        h('tbody', {}, vis.map((l) => h('tr', { class: 'clicavel', onclick: () => abrirItem(l) },
+        h('tbody', {}, lista.map((l) => h('tr', { class: `clicavel${l.situacao === 'cancelado' ? ' cancelado' : ''}`, onclick: () => abrirItem(l) },
           h('td', {}, l.item_numero || ''), h('td', {}, l.nomenclatura || ''), h('td', {}, l.pn || ''), h('td', {}, l.ref_confirmada || ''),
           h('td', { class: 'num' }, formatarNumero(l.quantidade, 0)), h('td', { class: 'num' }, formatarNumero(l.qtd_entregue, 0)),
-          h('td', { class: 'num' }, l.qtd_falta > 0 ? h('strong', {}, formatarNumero(l.qtd_falta, 0)) : '0'), h('td', {}, pct(l.perc_entregue)),
+          h('td', { class: 'num' }, l.qtd_falta > 0 ? h('strong', {}, formatarNumero(l.qtd_falta, 0)) : '0'), h('td', {}, l.situacao === 'cancelado' ? '' : pct(l.perc_entregue)),
           h('td', {}, formatarData(l.previsao_entrega)), h('td', { class: 'num' }, l.dias_atraso > 0 ? h('span', { class: 'selo vermelho' }, `${l.dias_atraso} d`) : ''),
           h('td', { class: 'num' }, formatarMoeda(l.preco_unit_moeda, m)), h('td', { class: 'num' }, formatarMoeda(l.total_moeda, m)),
           h('td', { class: 'num' }, l.total_brl != null ? formatarMoeda(l.total_brl) : '—'), h('td', {}, l.ne_prevista || ''), h('td', {}, l.notas || ''),
-          h('td', {}, h('span', { class: `selo ${COR_SIT[l.situacao]}` }, NOME_SIT[l.situacao])))))) : h('div', { class: 'vazio' }, linhas.length ? 'Nenhum item com esse filtro.' : 'Nenhum item ainda. Leia o PDF ou clique em "Novo item".'));
+          h('td', {}, h('span', { class: `selo ${COR_SIT[l.situacao]}` }, NOME_SIT[l.situacao]))))));
+    }
+    function desenharTabela() {
+      const todos = filtrados();
+      const lista = todos.filter(aberto), finais = todos.filter((l) => !aberto(l));
+      const total = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
+      pagina = Math.min(pagina, total - 1);
+      const vis = lista.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
+      const cancelados = finais.filter((l) => l.situacao === 'cancelado').length;
+      $('#tabela').replaceChildren(
+        h('h3', {}, `Faltando chegar (${lista.length})`),
+        lista.length ? tabelaItens(vis) : h('div', { class: 'vazio' }, linhas.length ? 'Nada faltando com esse filtro.' : 'Nenhum item ainda. Leia o PDF ou clique em "Novo item".'),
+        finais.length ? h('details', { class: 'finalizados' }, h('summary', {}, `Finalizados: ${finais.length - cancelados} chegaram por completo${cancelados ? `, ${cancelados} cancelados` : ''} (clique para ver)`),
+          tabelaItens(finais.sort((x, y) => (x.situacao === 'cancelado') - (y.situacao === 'cancelado')))) : '');
       $('#paginas').replaceChildren(...(total > 1 ? [
         h('button', { class: 'secundario', disabled: pagina === 0, onclick: () => { pagina--; desenharTabela(); } }, '← Anterior'),
-        h('span', {}, `Página ${pagina + 1} de ${total} (${lista.length} itens)`),
+        h('span', {}, `Página ${pagina + 1} de ${total}`),
         h('button', { class: 'secundario', disabled: pagina >= total - 1, onclick: () => { pagina++; desenharTabela(); } }, 'Próxima →')] : []));
     }
     $('#busca').addEventListener('input', () => { pagina = 0; desenharTabela(); });
@@ -167,10 +177,20 @@
       for (const [k, v] of Object.entries(valores)) campoDlg(k).value = v ?? '';
       $('#dlg-entregas').textContent = l.ov_linha_id ? `Chegou ${formatarNumero(l.qtd_entregue, 0)} de ${formatarNumero(l.quantidade, 0)}${l.notas ? ` (NF ${l.notas})` : ''}. Falta ${formatarNumero(l.qtd_falta, 0)}. O que chegou é lançado na nota fiscal.` : '';
       $('#dlg-apagar').hidden = !l.ov_linha_id;
+      $('#dlg-cancelar').hidden = !l.ov_linha_id;
+      $('#dlg-cancelar').textContent = l.situacao === 'cancelado' ? 'Reativar item' : 'Cancelar item (não vai vir)';
       $('#dlg').showModal();
     }
     $('#novo').addEventListener('click', () => abrirItem({ previsao_entrega: null }));
     $('#dlg-fechar').addEventListener('click', () => $('#dlg').close());
+    $('#dlg-cancelar').addEventListener('click', async () => {
+      const voltar = emEdicao.situacao === 'cancelado';
+      if (!voltar && !confirm('Cancelar este item? Ele continua registrado, marcado como "não vai vir", e sai da reserva da NE.')) return;
+      const motivo = voltar ? null : prompt('Motivo do cancelamento (opcional):', '');
+      const obs = motivo ? [emEdicao.obs, `Cancelado: ${motivo}`].filter(Boolean).join(' · ') : emEdicao.obs;
+      const nova = voltar ? (emEdicao.qtd_entregue > 0 ? 'parcial' : 'aguardando') : 'cancelado';
+      if (await tentar(() => salvar('ov_linhas', { id: emEdicao.ov_linha_id, situacao: nova, obs: obs || null }), voltar ? 'Item reativado.' : 'Item cancelado.')) { $('#dlg').close(); carregar(); }
+    });
     $('#dlg-apagar').addEventListener('click', async () => {
       if (!confirm('Apagar este item?')) return;
       if (await tentar(() => excluir('ov_linhas', emEdicao.ov_linha_id), 'Item apagado.') !== undefined) { $('#dlg').close(); carregar(); }
@@ -226,7 +246,7 @@
           confere ? h('span', { class: 'selo verde' }, 'Soma bate com o total do PDF') : h('span', { class: 'selo vermelho' }, `Total do PDF: ${formatarMoeda(lido.total_com_impostos, lido.moeda)} — confira os itens`)),
         h('p', { class: 'ajuda' }, `Vão entrar ${m.novos.length} itens novos e ${m.atualizar.length} itens já existentes serão atualizados.${m.semCorrespondente.length ? ` Itens que a OV tem e o PDF não trouxe (ficam como estão): ${m.semCorrespondente.join(', ')}.` : ''} Corrija o que a leitura errou antes de confirmar.`),
         h('div', { class: 'tabela-rolagem' }, h('table', { class: 'planilha' },
-          h('thead', {}, h('tr', {}, ['Item nº', 'Qtd.', 'Designação', 'Ref. encomendada', 'Ref. confirmada', 'Previsão', 'Unit.', 'Total c/ impostos'].map((t) => h('th', {}, t)))),
+          h('thead', {}, h('tr', {}, ['Item', 'Qtd.', 'Designação', 'Ref. encomendada', 'Ref. confirmada', 'Previsão', 'Unit.', 'Total c/ impostos'].map((t) => h('th', {}, t)))),
           h('tbody', {}, lido.itens.map((it, i) => h('tr', {}, h('td', {}, ed(i, 'item_numero', it.item_numero, 4)), h('td', {}, ed(i, 'quantidade', formatarNumero(it.quantidade, 0), 4)),
             h('td', {}, ed(i, 'designacao', it.designacao, 28)), h('td', {}, ed(i, 'ref_encomendada', it.ref_encomendada, 14)), h('td', {}, ed(i, 'ref_confirmada', it.ref_confirmada, 14)),
             h('td', {}, ed(i, 'previsao', formatarData(it.previsao), 9)), h('td', {}, ed(i, 'preco_unit', formatarNumero(it.preco_unit, 2), 9)),
@@ -271,6 +291,7 @@
       $('#titulo').textContent = ov.etapa === 'ov' ? `OV ${ov.numero_ov}` : `Cotação ${ov.numero_cotacao}`;
       $('#etapa').textContent = ov.etapa === 'ov' ? (ov.numero_cotacao ? `veio da cotação ${ov.numero_cotacao}` : 'OV') : 'cotação — ainda não aprovada';
       $('#etapa').className = `selo ${ov.etapa === 'ov' ? 'verde' : 'amarelo'}`;
+      $('#situacao-ov').hidden = true;
       for (const c of ['numero_cotacao', 'numero_ov', 'fornecedor_id', 'moeda', 'projeto_id', 'obs']) $('#' + c).value = ov[c] ?? '';
       $('#data').value = formatarData(ov.data); $('#validade').value = formatarData(ov.validade);
       $('#ptax').value = ov.ptax ? formatarNumero(ov.ptax, 4) : '';
@@ -284,6 +305,8 @@
       linhas = l.sort((a, b) => chave(a)[0] - chave(b)[0] || String(chave(a)[1]).localeCompare(String(chave(b)[1])));
       empenhos = e;
       desenharResumo(r);
+      const SIT_OV = { cancelada: ['vermelho', 'OV CANCELADA — todos os itens foram cancelados'], concluida: ['verde', 'Concluída — tudo chegou'] };
+      if (SIT_OV[r.situacao_ov]) { $('#situacao-ov').className = `selo ${SIT_OV[r.situacao_ov][0]}`; $('#situacao-ov').textContent = SIT_OV[r.situacao_ov][1]; $('#situacao-ov').hidden = false; }
       desenharTabela();
     }
     if (id) carregar();

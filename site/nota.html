@@ -38,14 +38,15 @@
       </div>
 
       <h2>Itens da nota</h2>
-      <p class="ajuda">Lance todos os itens da nota. Para itens de OV: escolha a OV, digite quanto veio de cada item nesta nota e o app baixa a entrega na OV (o que falta continua aberto para as próximas notas). Itens sem OV: use o quadro de baixo.</p>
+      <p class="ajuda">Lance todos os itens da nota. Para cada PN da nota: digite o PN, o app mostra em quais OVs ele está faltando (a mais antiga primeiro), e você diz quanto veio. A entrega é baixada na OV e o que falta continua aberto para as próximas notas. Itens sem OV: use o quadro de baixo.</p>
       <div id="selo-itens"></div>
       <div class="tabela-rolagem" style="margin-top:8px" id="entregues"></div>
       <div class="cartao" style="margin-top:8px">
-        <strong>Receber itens de uma OV</strong>
-        <div class="barra"><label style="flex:1">OV <select id="rec-ov"></select></label><label style="flex:1">Buscar item <input id="rec-busca"></label></div>
+        <strong>Receber pelo PN</strong>
+        <div class="barra"><label style="flex:1">PN que veio na nota <input id="rec-pn" placeholder="R18-20B9"></label></div>
         <div class="tabela-rolagem" id="rec-itens"></div>
-        <div class="acoes"><button id="rec-lancar" hidden>Lançar na nota os itens preenchidos</button></div>
+        <div id="rec-escolhidos"></div>
+        <div class="acoes"><button id="rec-lancar" hidden>Lançar na nota os itens escolhidos</button></div>
       </div>
       <div class="cartao" style="margin-top:8px">
         <strong>Item sem OV</strong>
@@ -72,6 +73,7 @@
     import { situacaoRateio, somaRateio } from './js/calculos.js';
     import { mostrarCampo } from './js/campos.js';
     import { documentosExigidos } from './js/documentos.js';
+    import { pendentesDoPN } from './js/receber.js';
     import { montarItemNota } from './js/notaitens.js';
 
     const perfil = await exigirLogin();
@@ -145,11 +147,6 @@
         : h('div', { class: 'vazio' }, 'Nenhum item lançado nesta nota.'));
       itensCadastro = await listar('itens', { ordem: 'pn' });
       $('#pns-nota').replaceChildren(...itensCadastro.map((i) => h('option', { value: i.pn }, i.nomenclatura)));
-      const ovsAbertas = (await listarTudo('v_ov_resumo', { filtros: { fornecedor_id: nota.fornecedor_id } })).filter((o) => o.qtd_entregue < o.qtd_pedida);
-      const ovEscolhida = $('#rec-ov').value;
-      $('#rec-ov').replaceChildren(h('option', { value: '' }, ovsAbertas.length ? '— escolha a OV —' : 'Nenhuma OV com itens faltando'),
-        ...ovsAbertas.map((o) => h('option', { value: o.ov_id }, `${o.numero} — chegou ${formatarNumero(o.perc_qtd, 0)}% das peças`)));
-      $('#rec-ov').value = ovsAbertas.some((o) => o.ov_id === ovEscolhida) ? ovEscolhida : '';
       await carregarPendentes();
 
       // Documentos: Taquari se algum empenho do rateio vem de origem que exige os documentos.
@@ -197,52 +194,50 @@
         carregar();
       }
     });
-    // ---------- Receber itens de uma OV ----------
+    // ---------- Receber pelo PN ----------
     let pendentes = [];
-    const qtdDigitada = new Map();
+    const escolhidos = new Map();
     async function carregarPendentes() {
-      const ovId = $('#rec-ov').value;
-      pendentes = ovId ? (await listarTudo('v_ov_planilha', { filtros: { ov_id: ovId } })).filter((l) => l.qtd_falta > 0) : [];
-      pendentes.sort((a, b) => (Number.parseInt(a.item_numero, 10) || 1e9) - (Number.parseInt(b.item_numero, 10) || 1e9));
-      qtdDigitada.clear();
-      desenharPendentes();
+      pendentes = (await listarTudo('v_ov_planilha', { filtros: { fornecedor_id: nota.fornecedor_id } })).filter((l) => l.qtd_falta > 0);
+      desenharBusca(); desenharEscolhidos();
     }
-    function desenharPendentes() {
-      const b = $('#rec-busca').value.trim().toUpperCase();
-      const lista = pendentes.filter((l) => !b || [l.item_numero, l.nomenclatura, l.pn, l.ref_confirmada].some((x) => String(x || '').toUpperCase().includes(b))).slice(0, 200);
-      $('#rec-lancar').hidden = !pendentes.length;
-      if (!$('#rec-ov').value) return $('#rec-itens').replaceChildren();
-      $('#rec-itens').replaceChildren(lista.length ? h('table', { class: 'planilha' },
-        h('thead', {}, h('tr', {}, ['Item nº', 'Designação', 'Ref.', 'Pedida', 'Já chegou', 'Falta', 'Veio nesta nota', 'Valor R$ nesta nota'].map((t, i) => h('th', { class: i >= 3 ? 'num' : '' }, t)))),
-        h('tbody', {}, lista.map((l) => {
-          const d = qtdDigitada.get(l.ov_linha_id) || {};
-          const valorSug = (q) => (l.total_brl != null && q > 0 ? formatarNumero(Math.round((l.total_brl / l.quantidade) * q * 100) / 100) : '');
-          const inValor = h('input', { size: 10, inputmode: 'decimal', value: d.valor ?? '', oninput: (e) => { qtdDigitada.set(l.ov_linha_id, { ...(qtdDigitada.get(l.ov_linha_id) || {}), valor: e.target.value }); } });
-          const inQtd = h('input', { size: 5, inputmode: 'decimal', value: d.qtd ?? '', oninput: (e) => {
-            const q = lerNumeroBR(e.target.value);
-            const atual = { ...(qtdDigitada.get(l.ov_linha_id) || {}), qtd: e.target.value };
-            if (!atual.valorEditado) { atual.valor = valorSug(q); inValor.value = atual.valor; }
-            qtdDigitada.set(l.ov_linha_id, atual);
-          } });
-          inValor.addEventListener('input', () => { qtdDigitada.get(l.ov_linha_id).valorEditado = true; });
-          return h('tr', {}, h('td', {}, l.item_numero || ''), h('td', {}, l.nomenclatura || ''), h('td', {}, l.pn || l.ref_confirmada || ''),
-            h('td', { class: 'num' }, formatarNumero(l.quantidade, 0)), h('td', { class: 'num' }, formatarNumero(l.qtd_entregue, 0)),
-            h('td', { class: 'num' }, h('strong', {}, formatarNumero(l.qtd_falta, 0))), h('td', { class: 'num' }, inQtd), h('td', { class: 'num' }, inValor));
-        }))) : h('div', { class: 'vazio' }, 'Nenhum item faltando com essa busca.'));
+    function desenharBusca() {
+      const achados = pendentesDoPN(pendentes, $('#rec-pn').value).slice(0, 100);
+      if (!$('#rec-pn').value.trim()) return $('#rec-itens').replaceChildren();
+      $('#rec-itens').replaceChildren(achados.length ? h('table', { class: 'planilha' },
+        h('thead', {}, h('tr', {}, ['OV', 'Item', 'Designação', 'Ref.', 'Previsão', 'Pedida', 'Já chegou', 'Falta', 'Veio nesta nota', 'Valor R$ nesta nota', ''].map((t, i) => h('th', { class: [5, 6, 7].includes(i) ? 'num' : '' }, t)))),
+        h('tbody', {}, achados.map((l) => {
+          const d = escolhidos.get(l.ov_linha_id) || {};
+          const inQtd = h('input', { size: 5, inputmode: 'decimal', value: d.qtd ?? '' });
+          const inValor = h('input', { size: 10, inputmode: 'decimal', value: d.valor ?? '' });
+          inQtd.addEventListener('input', () => {
+            const q = lerNumeroBR(inQtd.value);
+            if (!inValor.dataset.editado) inValor.value = l.total_brl != null && q > 0 ? formatarNumero(Math.round((l.total_brl / l.quantidade) * q * 100) / 100) : '';
+          });
+          inValor.addEventListener('input', () => { inValor.dataset.editado = '1'; });
+          return h('tr', {}, h('td', {}, l.ov_numero), h('td', {}, l.item_numero || ''), h('td', {}, l.nomenclatura || ''), h('td', {}, l.pn || l.ref_confirmada || ''),
+            h('td', {}, formatarData(l.previsao_entrega)), h('td', { class: 'num' }, formatarNumero(l.quantidade, 0)), h('td', { class: 'num' }, formatarNumero(l.qtd_entregue, 0)),
+            h('td', { class: 'num' }, h('strong', {}, formatarNumero(l.qtd_falta, 0))), h('td', {}, inQtd), h('td', {}, inValor),
+            h('td', {}, h('button', { onclick: () => {
+              const q = lerNumeroBR(inQtd.value), v = lerNumeroBR(inValor.value);
+              if (!(q > 0) || v === null) return aviso('Informe quanto veio e o valor em R$ (ex.: 1.234,56).', 'erro');
+              if (q > l.qtd_falta && !confirm(`Veio ${q}, mas faltavam ${l.qtd_falta}. Lançar assim mesmo?`)) return;
+              escolhidos.set(l.ov_linha_id, { qtd: q, valor: v, linha: l }); desenharEscolhidos();
+              $('#rec-pn').value = ''; desenharBusca(); $('#rec-pn').focus();
+            } }, 'Escolher')));
+        }))) : h('div', { class: 'vazio' }, 'Esse PN não está faltando em nenhuma OV deste fornecedor. Se for item sem OV, use o quadro "Item sem OV".'));
     }
-    $('#rec-ov').addEventListener('change', carregarPendentes);
-    $('#rec-busca').addEventListener('input', desenharPendentes);
+    function desenharEscolhidos() {
+      $('#rec-lancar').hidden = !escolhidos.size;
+      $('#rec-escolhidos').replaceChildren(escolhidos.size ? h('div', {}, h('p', {}, h('strong', {}, `Escolhidos para esta nota (${escolhidos.size})`)),
+        h('table', {}, h('tbody', {}, [...escolhidos.entries()].map(([k, d]) => h('tr', {}, h('td', {}, `OV ${d.linha.ov_numero} · item ${d.linha.item_numero || ''} · ${d.linha.pn || d.linha.nomenclatura || ''}`),
+          h('td', { class: 'num' }, `${formatarNumero(d.qtd, 0)} un.`), h('td', { class: 'num' }, formatarMoeda(d.valor)),
+          h('td', {}, h('button', { class: 'link', onclick: () => { escolhidos.delete(k); desenharEscolhidos(); } }, 'tirar'))))))) : '');
+    }
+    $('#rec-pn').addEventListener('input', desenharBusca);
     $('#rec-lancar').addEventListener('click', async () => {
-      const regs = [];
-      for (const [ovLinhaId, d] of qtdDigitada) {
-        const q = lerNumeroBR(d.qtd || '');
-        if (!(q > 0)) continue;
-        const v = lerNumeroBR(d.valor || '');
-        if (v === null) return aviso('Informe o valor em R$ de cada item preenchido (ex.: 1.234,56).', 'erro');
-        regs.push({ nota_id: id, ov_linha_id: ovLinhaId, quantidade: q, valor: v, valor_unitario: Math.round((v / q) * 10000) / 10000 });
-      }
-      if (!regs.length) return aviso('Digite a quantidade que veio nesta nota em pelo menos um item.', 'erro');
-      if (await tentar(() => inserirVarios('nota_linhas', regs), `${regs.length} itens lançados na nota.`)) carregar();
+      const regs = [...escolhidos.entries()].map(([ovLinhaId, d]) => ({ nota_id: id, ov_linha_id: ovLinhaId, quantidade: d.qtd, valor: d.valor, valor_unitario: Math.round((d.valor / d.qtd) * 10000) / 10000 }));
+      if (await tentar(() => inserirVarios('nota_linhas', regs), `${regs.length} itens lançados na nota.`)) { escolhidos.clear(); carregar(); }
     });
     if (id) carregar();
   </script>

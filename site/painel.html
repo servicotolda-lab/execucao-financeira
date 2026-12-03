@@ -16,19 +16,14 @@
         <label>Empresa <select id="f-emp"><option value="">Todas</option></select></label>
       </div>
     </div>
-    <div class="cartoes-resumo" id="kpis"></div>
+    <h2>Saldo por empresa e tipo de empenho</h2>
+    <p class="ajuda">Cada quadro é um dinheiro separado: o de serviço (39) só paga serviço, o de sobressalentes (30) só paga material. Permanente (52) só aparece quando tem saldo.</p>
+    <div class="tipos" id="saldos"></div>
 
-    <h2>Material (30) × Serviço (39) × Permanente (52)</h2>
-    <div class="tipos" id="tipos"></div>
+    <h2>Notas: quanto chegou e quanto foi pago por mês</h2>
+    <div class="cartao"><canvas id="graf-mes" height="80"></canvas></div>
 
-    <h2>Por empresa</h2>
-    <div class="grade-painel">
-      <div class="cartao"><div class="tabela-rolagem" id="por-empresa"></div></div>
-      <div class="cartao"><canvas id="graf-empresa" height="260"></canvas></div>
-    </div>
-
-    <h2>Notas fiscais recebidas por mês</h2>
-    <div class="cartao"><canvas id="graf-mes" height="90"></canvas></div>
+    <div class="cartao" style="margin-top:14px; max-width:760px"><canvas id="graf-empresa" height="150"></canvas></div>
 
     <div class="grade-painel" style="margin-top:16px">
       <div class="cartao"><strong>Entregas atrasadas</strong><div id="atrasos"></div></div>
@@ -36,14 +31,11 @@
       <div class="cartao"><strong>Avisos</strong><div id="avisos"></div></div>
     </div>
 
-    <h2>De onde vem o dinheiro</h2>
-    <div class="numeros" id="origens"></div>
-    <div class="tabela-rolagem" style="margin-top:12px" id="ptres"></div>
   </main>
   <script type="module">
     import { exigirLogin, listar, listarTudo } from './js/api.js';
     import { Chart, registerables } from 'https://cdn.jsdelivr.net/npm/chart.js@4.4.7/+esm';
-    import { totaisPorTipo, totaisPorEmpresa, notasPorMes } from './js/painel-dados.js';
+    import { saldosPorEmpresaTipo, chegouEPagoPorMes } from './js/painel-dados.js';
     import { montarMenu } from './js/menu.js';
     import { h, $, classeValor } from './js/ui.js';
     import { formatarMoeda, formatarData, formatarNumero } from './js/formato.js';
@@ -54,13 +46,13 @@
     montarMenu('painel', perfil);
     const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
     const R = (v) => formatarMoeda(v);
-    const [origens, ptres, todosEmpenhos, linhas, notas, fornecedores] = await Promise.all([
-      listar('v_saldo_por_origem', { ordem: 'origem' }), listar('v_saldo_por_ptres', { ordem: 'ptres' }),
+    const [todosEmpenhos, linhas, notas, fornecedores] = await Promise.all([
       listarTudo('v_empenho_saldo', { ordem: 'numero' }),
       listarTudo('ov_linhas', { select: 'id, situacao, previsao_entrega, descricao, ov_id, ovs(numero, previsao_entrega, fornecedores(nome_curto)), itens(pn, nomenclatura)' }),
       listarTudo('notas_fiscais', { select: 'id, numero, emissao, valor, tipo, cp_id, fornecedor_id, fornecedores(nome_curto)' }),
       listar('fornecedores', { ordem: 'nome_curto' })]);
     const COR = { material: '#2563eb', servico: '#ea8c00', permanente: '#16a34a' };
+    const cps = await listarTudo('cps', { select: 'id, data, situacao' });
     const NOME = { material: 'Material (30)', servico: 'Serviço (39)', permanente: 'Permanente (52)' };
     const anos = [...new Set(todosEmpenhos.map((e) => e.numero.slice(0, 4)))].sort().reverse();
     $('#f-ano').append(...anos.map((a) => h('option', { value: a }, a)));
@@ -70,63 +62,37 @@
     function desenhar() {
       const ano = $('#f-ano').value, sit = $('#f-sit').value, empresa = $('#f-emp').value;
       const empenhos = todosEmpenhos.filter((e) => (!ano || e.numero.startsWith(ano)) && (!sit || e.situacao === sit) && (!empresa || e.fornecedor_id === empresa));
-      const t = totaisPorTipo(empenhos);
-      const recebido = origens.reduce((s, o) => s + Number(o.recebido || 0), 0);
-      const kpi = (titulo, valor, sub, cls = '') => h('div', { class: 'cartao-numero' }, h('small', {}, titulo), h('strong', { class: cls }, R(valor)), sub ? h('small', {}, sub) : '');
-      const perc = (a, b) => (b ? `${formatarNumero((100 * a) / b, 1)}% do empenhado` : '');
-      $('#kpis').replaceChildren(
-        kpi('Empenhado', t.total.empenhado, `${t.total.qtd} empenhos`), kpi('Pago', t.total.pago, perc(t.total.pago, t.total.empenhado)),
-        kpi('Reservado em OVs', t.total.reservado, 'itens pedidos que ainda não chegaram'), kpi('Saldo real', t.total.saldo_real, 'empenhado − pago', classeValor(t.total.saldo_real)),
-        kpi('Saldo futuro', t.total.saldo_futuro, 'saldo real − reservado', classeValor(t.total.saldo_futuro)), kpi('Créditos recebidos', recebido, 'todas as origens'));
-
-      $('#tipos').replaceChildren(...['material', 'servico', 'permanente'].map((k) => {
-        const x = t[k];
-        const p = x.empenhado ? Math.min(100, (100 * x.pago) / x.empenhado) : 0;
-        return h('div', { class: 'tipo', style: `border-top:4px solid ${COR[k]}` }, h('h3', { style: `color:${COR[k]}` }, NOME[k]),
-          h('div', { class: 'tipo-linha' }, h('span', {}, 'Empenhado'), h('strong', {}, R(x.empenhado))),
-          h('div', { class: 'tipo-linha' }, h('span', {}, 'Pago'), h('strong', {}, R(x.pago))),
-          h('div', { class: 'tipo-linha' }, h('span', {}, 'Reservado em OVs'), h('strong', {}, R(x.reservado))),
-          h('div', { class: 'tipo-linha' }, h('span', {}, 'Saldo real'), h('strong', { class: classeValor(x.saldo_real) }, R(x.saldo_real))),
-          h('div', { class: 'tipo-linha' }, h('span', {}, 'Saldo futuro'), h('strong', { class: classeValor(x.saldo_futuro) }, R(x.saldo_futuro))),
-          h('div', { class: 'progresso' }, h('span', { style: `width:${p}%;background:${COR[k]}` }), h('em', {}, `${formatarNumero(p, 0)}% pago`)),
-          h('small', {}, `${x.qtd} empenhos`));
-      }));
-
-      const linhasEmp = totaisPorEmpresa(empenhos, fornecedores);
-      const cols = ['material', 'servico', 'permanente'];
-      $('#por-empresa').replaceChildren(h('table', { class: 'planilha' },
-        h('thead', {}, h('tr', {}, h('th', { rowspan: 2 }, 'Empresa'), ...cols.map((k) => h('th', { colspan: 3, style: `color:${COR[k]};text-align:center` }, NOME[k])), h('th', { colspan: 3, style: 'text-align:center' }, 'Total')),
-          h('tr', {}, ...[...cols, 'total'].flatMap(() => ['Empenhado', 'Pago', 'Saldo'].map((x) => h('th', { class: 'num' }, x))))),
-        h('tbody', {}, linhasEmp.map((l) => h('tr', {}, h('td', {}, h('strong', {}, l.empresa)),
-          ...[...cols, 'total'].flatMap((k) => [h('td', { class: 'num' }, R(l[k].empenhado)), h('td', { class: 'num' }, R(l[k].pago)), h('td', { class: `num ${classeValor(l[k].saldo_real)}` }, R(l[k].saldo_real))]))))));
+      const grupos = saldosPorEmpresaTipo(empenhos, fornecedores);
+      const cor = (g) => COR[g.tipo] || '#6b7280';
+      const linha = (rot, v, cls = '') => h('div', { class: 'tipo-linha' }, h('span', {}, rot), h('strong', { class: cls }, R(v)));
+      $('#saldos').replaceChildren(...(grupos.length ? grupos.map((g) => {
+        const usado = g.empenhado ? Math.min(100, (100 * (g.pago + g.reservado)) / g.empenhado) : 0;
+        return h('div', { class: 'tipo', style: `border-top:4px solid ${cor(g)}` },
+          h('h3', {}, h('span', {}, g.empresa), ' · ', h('span', { style: `color:${cor(g)}` }, g.rotulo)),
+          h('div', { class: 'saldo-destaque' }, h('small', {}, 'Saldo futuro (o que ainda dá para usar)'), h('strong', { class: classeValor(g.saldo_futuro) }, R(g.saldo_futuro))),
+          linha('Empenhado', g.empenhado), linha('Pago (notas)', g.pago), linha('Reservado em OVs', g.reservado), linha('Saldo real', g.saldo_real, classeValor(g.saldo_real)),
+          h('div', { class: 'progresso' }, h('span', { style: `width:${usado}%;background:${cor(g)}` }), h('em', {}, `${formatarNumero(usado, 0)}% usado`)),
+          h('small', {}, `${g.qtd} empenho(s)`));
+      }) : [h('div', { class: 'vazio' }, 'Nenhum empenho com esses filtros.')]));
 
       grafEmpresa?.destroy();
       grafEmpresa = new Chart($('#graf-empresa'), { type: 'bar',
-        data: { labels: linhasEmp.map((l) => l.empresa), datasets: cols.map((k) => ({ label: NOME[k], data: linhasEmp.map((l) => l[k].empenhado), backgroundColor: COR[k] })) },
-        options: { indexAxis: 'y', responsive: true, plugins: { title: { display: true, text: 'Empenhado por empresa e tipo' }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${R(c.raw)}` } } },
-          scales: { x: { stacked: true, ticks: { callback: (v) => R(v) } }, y: { stacked: true } } } });
+        data: { labels: grupos.map((g) => `${g.empresa} · ${g.rotulo}`),
+          datasets: [{ label: 'Empenhado', data: grupos.map((g) => g.empenhado), backgroundColor: '#c7d2fe' }, { label: 'Chegou e foi pago (notas)', data: grupos.map((g) => g.pago), backgroundColor: grupos.map(cor) }] },
+        options: { indexAxis: 'y', responsive: true, plugins: { title: { display: true, text: 'Empenhado × chegou, por empresa e tipo' }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${R(c.raw)}` } } },
+          scales: { x: { ticks: { callback: (v) => R(v) } } } } });
 
       const anoNotas = Number(ano || new Date().getFullYear());
-      const nt = notasPorMes(notas.filter((n) => !empresa || n.fornecedor_id === empresa), anoNotas);
+      const nt = chegouEPagoPorMes(notas.filter((n) => !empresa || n.fornecedor_id === empresa), cps, anoNotas);
       grafMes?.destroy();
       grafMes = new Chart($('#graf-mes'), { type: 'bar',
         data: { labels: ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'],
-          datasets: [{ label: 'Material', data: nt.material, backgroundColor: COR.material }, { label: 'Serviço', data: nt.servico, backgroundColor: COR.servico }] },
-        options: { responsive: true, plugins: { title: { display: true, text: `Valor das notas por mês de emissão — ${anoNotas}` }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${R(c.raw)}` } } },
+          datasets: [{ label: 'Chegou (notas pela data de emissão)', data: nt.chegou, backgroundColor: '#2563eb' }, { label: 'Pago (notas em CP enviada ou paga, pela data da CP)', data: nt.pago, backgroundColor: '#16a34a' }] },
+        options: { responsive: true, plugins: { title: { display: true, text: `${anoNotas}` }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${R(c.raw)}` } } },
           scales: { y: { ticks: { callback: (v) => R(v) } } } } });
     }
     for (const c of ['f-ano', 'f-sit', 'f-emp']) $('#' + c).addEventListener('input', desenhar);
     desenhar();
-
-    $('#origens').replaceChildren(...(origens.length ? origens.map((o) => h('div', { class: 'numero' },
-      h('span', {}, o.origem), h('strong', {}, R(o.recebido)),
-      h('span', {}, `Empenhado ${R(o.empenhado)}`), h('span', {}, `Reservado ${R(o.reservado)} · Pago ${R(o.pago)}`),
-      h('span', { class: classeValor(o.disponivel) }, `Disponível p/ empenhar ${R(o.disponivel)}`)))
-      : [h('div', { class: 'vazio' }, 'Nenhum crédito lançado. Comece em Créditos.')]));
-    if (ptres.length) $('#ptres').replaceChildren(h('table', {},
-      h('thead', {}, h('tr', {}, ['PTRES', 'Ação', 'Descrição', 'Recebido', 'Empenhado', 'Reservado', 'Pago'].map((t, i) => h('th', { class: i >= 3 ? 'num' : '' }, t)))),
-      h('tbody', {}, ptres.map((p) => h('tr', {}, h('td', {}, p.ptres), h('td', {}, p.acao), h('td', {}, p.descricao),
-        ...['recebido', 'empenhado', 'reservado', 'pago'].map((k) => h('td', { class: 'num' }, R(p[k]))))))));
 
     const atrasos = entregasAtrasadas(linhas, hoje);
     $('#atrasos').replaceChildren(atrasos.length ? h('table', {}, h('tbody', {}, atrasos.slice(0, 30).map((l) => h('tr', { class: 'clicavel', onclick: () => location.href = `ov.html?id=${l.ov_id}` },

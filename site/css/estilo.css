@@ -83,3 +83,10 @@ label small { display: block; color: var(--suave); font-size: 11px; font-weight:
 .elo-rotulo { font-weight: 600; color: var(--azul); }
 .elo-corpo { display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 600px) { .elo { grid-template-columns: 1fr; } }
+tr.cancelado td { color: #9aa5b1; text-decoration: line-through; }
+tr.cancelado td:last-child { text-decoration: none; }
+details.finalizados { margin-top: 16px; background: #fff; border: 1px solid var(--linha); border-radius: 10px; padding: 10px 14px; }
+details.finalizados summary { cursor: pointer; font-weight: 600; color: var(--suave); }
+.saldo-destaque { background: var(--fundo); border-radius: 8px; padding: 8px 10px; margin: 4px 0; display: flex; flex-direction: column; }
+.saldo-destaque small { color: var(--suave); font-size: 12px; }
+.saldo-destaque strong { font-size: 22px; }

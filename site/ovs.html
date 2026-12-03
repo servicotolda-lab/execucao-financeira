@@ -75,10 +75,11 @@
         .sort((x, y) => String(y.aba || '').localeCompare(String(x.aba || '')) || String(x.numero).localeCompare(String(y.numero)));
       if (!lista.length) return $('#lista').replaceChildren(h('div', { class: 'vazio' }, 'Nenhuma OV.'));
       $('#lista').replaceChildren(h('table', {},
-        h('thead', {}, h('tr', {}, ['Cotação', 'OV', 'Etapa', 'Aba / ano', 'Fornecedor', 'Itens', '% chegou (peças)', '% entregue (valor)', 'Atrasados', 'Próxima previsão', 'Total R$'].map((t, i) => h('th', { class: [5, 8, 10].includes(i) ? 'num' : '' }, t)))),
-        h('tbody', {}, lista.map((o) => h('tr', { class: 'clicavel', onclick: () => location.href = `ov.html?id=${o.ov_id}` },
+        h('thead', {}, h('tr', {}, ['Cotação', 'OV', 'Situação', 'Aba / ano', 'Fornecedor', 'Itens', '% chegou (peças)', '% entregue (valor)', 'Atrasados', 'Próxima previsão', 'Total R$'].map((t, i) => h('th', { class: [5, 8, 10].includes(i) ? 'num' : '' }, t)))),
+        h('tbody', {}, lista.map((o) => h('tr', { class: `clicavel${o.situacao_ov === 'cancelada' ? ' cancelado' : ''}`, onclick: () => location.href = `ov.html?id=${o.ov_id}` },
           h('td', {}, o.numero_cotacao || ''), h('td', {}, o.numero_ov || ''),
-          h('td', {}, h('span', { class: `selo ${o.etapa === 'ov' ? 'verde' : 'amarelo'}` }, o.etapa === 'ov' ? 'OV' : 'Cotação')),
+          h('td', {}, o.situacao_ov === 'cancelada' ? h('span', { class: 'selo vermelho' }, 'OV cancelada') : o.situacao_ov === 'concluida' ? h('span', { class: 'selo verde' }, 'Concluída')
+            : h('span', { class: `selo ${o.etapa === 'ov' ? '' : 'amarelo'}` }, o.etapa === 'ov' ? 'OV aberta' : 'Cotação')),
           h('td', {}, o.aba || ''), h('td', {}, o.fornecedor), h('td', { class: 'num' }, formatarNumero(o.itens, 0)),
           h('td', {}, pct(o.perc_qtd)), h('td', {}, pct(o.perc_valor)),
           h('td', { class: 'num' }, o.itens_atrasados > 0 ? h('span', { class: 'selo vermelho' }, o.itens_atrasados) : '0'),

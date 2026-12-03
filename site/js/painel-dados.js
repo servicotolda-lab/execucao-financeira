@@ -44,3 +44,37 @@ export function notasPorMes(notas, ano) {
   }
   return r;
 }
+
+const ORDEM_TIPO = { material: 1, servico: 2, outros: 3, permanente: 4 };
+export function rotuloTipo(natureza) {
+  const t = tipoDaNatureza(natureza);
+  return { material: 'Sobressalentes (30)', servico: 'Serviço (39)', permanente: 'Permanente (52)' }[t] || `Natureza ${natureza}`;
+}
+
+// Um cartão por empresa e tipo de empenho (ex.: Helibras Serviço 39, Helibras Sobressalentes 30).
+// Permanente (52) só aparece quando ainda tem saldo.
+export function saldosPorEmpresaTipo(empenhos, fornecedores) {
+  const nome = Object.fromEntries(fornecedores.map((f) => [f.id, f.nome_curto]));
+  const grupos = new Map();
+  for (const e of empenhos) {
+    const tipo = tipoDaNatureza(e.natureza);
+    const chave = `${e.fornecedor_id}|${tipo === 'outros' ? e.natureza : tipo}`;
+    if (!grupos.has(chave)) grupos.set(chave, { fornecedor_id: e.fornecedor_id, empresa: nome[e.fornecedor_id] || 'Sem fornecedor', tipo, natureza: e.natureza, rotulo: rotuloTipo(e.natureza), ...vazio() });
+    somar(grupos.get(chave), e);
+  }
+  return [...grupos.values()]
+    .filter((g) => g.tipo !== 'permanente' || g.saldo_real > 0)
+    .sort((a, b) => a.empresa.localeCompare(b.empresa) || ORDEM_TIPO[a.tipo] - ORDEM_TIPO[b.tipo] || String(a.natureza).localeCompare(String(b.natureza)));
+}
+
+// Chegou = valor das notas pelo mês de emissão. Pago = notas que já estão em CP enviada ou paga, pelo mês da CP.
+export function chegouEPagoPorMes(notas, cps, ano) {
+  const r = { chegou: Array(12).fill(0), pago: Array(12).fill(0) };
+  const cp = Object.fromEntries(cps.map((c) => [c.id, c]));
+  for (const n of notas) {
+    if (n.emissao && n.emissao.startsWith(String(ano))) { const m = Number(n.emissao.slice(5, 7)) - 1; r.chegou[m] = arred(r.chegou[m] + Number(n.valor || 0)); }
+    const c = cp[n.cp_id];
+    if (c && ['enviada', 'paga'].includes(c.situacao) && c.data && c.data.startsWith(String(ano))) { const m = Number(c.data.slice(5, 7)) - 1; r.pago[m] = arred(r.pago[m] + Number(n.valor || 0)); }
+  }
+  return r;
+}

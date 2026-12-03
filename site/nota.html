@@ -25,6 +25,7 @@
       <p class="ajuda">Nota de transporte não entra: peça à empresa a nota de venda/prestação para pagamento.</p>
       <div class="acoes"><button id="salvar">Salvar nota</button><button id="apagar" class="perigo" hidden>Apagar nota</button></div>
     </div>
+    <div class="cartao" id="passos" hidden></div>
     <div id="itens-nota" hidden>
       <h2>Itens da nota</h2>
       <p class="ajuda">Lance todos os itens da nota. Para cada PN da nota: digite o PN, o app mostra em quais OVs ele está faltando (a mais antiga primeiro), e você diz quanto veio. A entrega é baixada na OV e o que falta continua aberto para as próximas notas. Itens sem OV: use o quadro de baixo.</p>
@@ -82,6 +83,7 @@
     import { documentosExigidos } from './js/documentos.js';
     import { pendentesDoPN } from './js/receber.js';
     import { valoresDocumento, gerarODT, baixar } from './js/gerardocs.js';
+    import { montarPassos } from './js/passoapasso.js';
     import { montarItemNota } from './js/notaitens.js';
 
     const perfil = await exigirLogin();
@@ -167,6 +169,8 @@
         const { data } = await sb.from('empenho_celulas').select('empenho_id, celulas_credito(origens(exige_docs_taquari))').in('empenho_id', rateios.map((r) => r.empenho_id));
         taquari = (data || []).some((x) => x.celulas_credito?.origens?.exige_docs_taquari);
       }
+      $('#passos').hidden = false;
+      montarPassos($('#passos'), { processo: 'nota', contexto: { tipo: nota.tipo, taquari }, registro: nota, tabela: 'notas_fiscais' });
       montarBotoesDocumentos(entregues);
       const marcados = nota.documentos || {};
       $('#documentos').replaceChildren(

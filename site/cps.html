@@ -20,6 +20,7 @@
         <label style="grid-column:1/-1">Observação <input id="obs"></label>
       </div>
       <div class="acoes"><button id="salvar">Salvar CP</button><button id="limpar" class="secundario">Nova</button></div>
+      <div class="cartao" id="passos" hidden style="margin-top:12px"></div>
       <div id="notas-cp" hidden>
         <h2>Notas desta CP</h2>
         <div class="tabela-rolagem" id="lista-notas"></div>
@@ -35,6 +36,7 @@
     import { h, $, aviso, tentar } from './js/ui.js';
     import { formatarMoeda, formatarData, lerDataBR } from './js/formato.js';
     import { valoresDocumento, gerarODT, baixar } from './js/gerardocs.js';
+    import { montarPassos } from './js/passoapasso.js';
     import { sb } from './js/api.js';
 
     const perfil = await exigirLogin();
@@ -44,7 +46,7 @@
     const SELO = { montando: 'amarelo', em_assinatura: 'amarelo', enviada: '', paga: 'verde' };
 
     function limpar() {
-      editando = null; $('#titulo-form').textContent = 'Nova CP'; $('#notas-cp').hidden = true;
+      editando = null; $('#titulo-form').textContent = 'Nova CP'; $('#notas-cp').hidden = true; $('#passos').hidden = true;
       for (const i of ['numero', 'nup', 'obs']) $('#' + i).value = '';
       $('#data').value = formatarData(new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })); $('#situacao').value = 'montando';
     }
@@ -52,6 +54,8 @@
       editando = cp; $('#titulo-form').textContent = `CP ${cp.numero}`;
       for (const i of ['numero', 'nup', 'situacao', 'obs']) $('#' + i).value = cp[i] ?? '';
       $('#data').value = formatarData(cp.data); $('#notas-cp').hidden = false;
+      $('#passos').hidden = false;
+      montarPassos($('#passos'), { processo: 'cp', registro: cp, tabela: 'cps', aoMudar: (p) => { cp.passos = p; } });
       const [notas, sit] = await Promise.all([listar('notas_fiscais', { select: 'id, numero, emissao, valor, cp_id, fornecedores(nome_curto)', ordem: 'emissao' }), listar('v_nota_situacao')]);
       const s = Object.fromEntries(sit.map((x) => [x.nota_id, x.situacao_rateio]));
       const daCp = notas.filter((n) => n.cp_id === cp.id);
@@ -96,7 +100,7 @@
     }, 'Justificativas geradas.'));
 
     async function carregar() {
-      const cps = await listar('cps', { select: 'id, numero, nup, data, situacao, obs, notas_fiscais(valor)', ordem: 'data', asc: false });
+      const cps = await listar('cps', { select: 'id, numero, nup, data, situacao, obs, passos, notas_fiscais(valor)', ordem: 'data', asc: false });
       $('#lista').replaceChildren(cps.length ? h('table', {},
         h('thead', {}, h('tr', {}, ['CP', 'NUP', 'Data', 'Situação', 'Notas', 'Total'].map((t, i) => h('th', { class: i >= 4 ? 'num' : '' }, t)))),
         h('tbody', {}, cps.map((c) => h('tr', { class: 'clicavel', onclick: () => abrir(c) },

@@ -10,6 +10,10 @@
   <main>
     <h1>SOLEMP — Solicitações de empenho</h1>
     <p class="ajuda">Cadastre a SOLEMP quando ela é criada no SAFIN. Quando o empenho sair, crie a NE em Empenhos ligada a esta SOLEMP: a situação muda sozinha para "Empenhada".</p>
+    <div class="cartao" style="margin-bottom:16px">
+      <label>Passo a passo de uma SOLEMP <select id="sol-passos"><option value="">— escolha a SOLEMP para ver e marcar os passos —</option></select></label>
+      <div id="passos" style="margin-top:10px"></div>
+    </div>
     <div id="area"></div>
   </main>
   <script type="module">
@@ -17,6 +21,8 @@
     import { montarMenu } from './js/menu.js';
     import { montarCadastro } from './js/tabela.js';
     import { formatarMoeda } from './js/formato.js';
+    import { montarPassos } from './js/passoapasso.js';
+    import { h } from './js/ui.js';
 
     const perfil = await exigirLogin();
     montarMenu('solemps', perfil);
@@ -43,7 +49,21 @@
       { nome: 'finalidade', rotulo: 'Finalidade / descrição', tipo: 'texto_longo', largo: true },
       { nome: 'obs', rotulo: 'Observação', tipo: 'texto_longo', largo: true, soFormulario: true },
     ];
-    montarCadastro(document.getElementById('area'), { tabela: 'solemps', titulo: 'SOLEMPs', ordem: 'codigo', campos });
+    montarCadastro(document.getElementById('area'), { tabela: 'solemps', titulo: 'SOLEMPs', ordem: 'codigo', campos, aoSalvar: encherPassos });
+    let solemps = [];
+    async function encherPassos() {
+      solemps = await listar('solemps', { select: 'id, codigo, situacao, valor, passos', ordem: 'codigo', asc: false });
+      const sel = document.getElementById('sol-passos'), atual = sel.value;
+      sel.replaceChildren(h('option', { value: '' }, '— escolha a SOLEMP para ver e marcar os passos —'),
+        ...solemps.map((s) => h('option', { value: s.id }, `${s.codigo} — ${s.situacao}${s.valor ? ` — ${formatarMoeda(s.valor)}` : ''}`)));
+      sel.value = atual;
+    }
+    document.getElementById('sol-passos').addEventListener('change', (e) => {
+      const s = solemps.find((x) => x.id === e.target.value);
+      if (!s) return document.getElementById('passos').replaceChildren();
+      montarPassos(document.getElementById('passos'), { processo: 'solemp', registro: s, tabela: 'solemps', aoMudar: (p) => { s.passos = p; } });
+    });
+    encherPassos();
   </script>
 </body>
 </html>

@@ -15,10 +15,10 @@
       <div class="grade">
         <label>Nº da cotação (CT) <input id="numero_cotacao" placeholder="21530321"></label>
         <label>Nº da OV <input id="numero_ov" placeholder="6800785"><small>Preencha quando a cotação for aprovada: ela vira OV.</small></label>
-        <label>Fornecedor * <select id="fornecedor_id"></select></label>
+        <label>Fornecedor <select id="fornecedor_id"></select></label>
         <label>Data <input id="data" placeholder="dd/mm/aaaa"></label>
         <label>Validade da cotação <input id="validade" placeholder="dd/mm/aaaa"></label>
-        <label>Moeda * <select id="moeda"><option value="USD">Dólar (US$)</option><option value="EUR">Euro (€)</option><option value="BRL">Real (R$)</option></select></label>
+        <label>Moeda <select id="moeda"><option value="USD">Dólar (US$)</option><option value="EUR">Euro (€)</option><option value="BRL">Real (R$)</option></select></label>
         <label>PTAX <input id="ptax" inputmode="decimal" placeholder="5,1500"><small>Pode ficar em branco e ser preenchido depois.</small></label>
         <label>Projeto / evento <select id="projeto_id"></select></label>
         <label style="grid-column:1/-1">Observação <input id="obs"></label>
@@ -50,12 +50,12 @@
       <h2 id="dlg-titulo">Item</h2>
       <div class="grade">
         <label>Item (Item O / Item D) <input data-f="item_numero" placeholder="10"><small>Número do item na OV da empresa.</small></label>
-        <label>Qtd. pedida * <input data-f="quantidade" inputmode="decimal"></label>
-        <label style="grid-column:1/-1">Designação * <input data-f="descricao"></label>
+        <label>Qtd. pedida <input data-f="quantidade" inputmode="decimal"></label>
+        <label style="grid-column:1/-1">Designação <input data-f="descricao"></label>
         <label>Ref. encomendada (PN) <input data-f="pn" list="pns"></label>
         <label>Ref. confirmada <input data-f="ref_confirmada"></label>
         <label>Previsão de entrega <input data-f="previsao_entrega" placeholder="dd/mm/aaaa"></label>
-        <label>Preço unitário (moeda) * <input data-f="preco_unit_moeda" inputmode="decimal"></label>
+        <label>Preço unitário (moeda) <input data-f="preco_unit_moeda" inputmode="decimal"></label>
         <label>Total na moeda (com impostos) <input data-f="total_moeda" inputmode="decimal"><small>Em branco = Qtd × preço.</small></label>
         <label>Total R$ informado <input data-f="total_brl_informado" inputmode="decimal"><small>Em branco = total × PTAX.</small></label>
         <label>NE prevista (reserva) <select data-f="empenho_reservado_id"></select></label>
@@ -91,8 +91,7 @@
       const reg = { numero_cotacao: $('#numero_cotacao').value.trim() || null, numero_ov: $('#numero_ov').value.trim() || null,
         fornecedor_id: $('#fornecedor_id').value, data: dataOuNulo('#data'), validade: dataOuNulo('#validade'), moeda: $('#moeda').value,
         ptax: $('#ptax').value.trim() ? lerNumeroBR($('#ptax').value) : null, projeto_id: $('#projeto_id').value || null, obs: $('#obs').value.trim() || null };
-      if (!reg.numero_cotacao && !reg.numero_ov) return aviso('Informe o nº da cotação ou o nº da OV.', 'erro');
-      if (!reg.fornecedor_id) return aviso('Escolha o fornecedor.', 'erro');
+      reg.fornecedor_id ||= null;
       if (($('#data').value.trim() && !reg.data) || ($('#validade').value.trim() && !reg.validade)) return aviso('Data em formato inválido (dd/mm/aaaa).', 'erro');
       if (id) reg.id = id;
       const r = await tentar(() => salvar('ovs', reg), 'Salvo.');
@@ -210,8 +209,6 @@
         quantidade: numOuNulo('quantidade'), preco_unit_moeda: numOuNulo('preco_unit_moeda'), total_moeda: numOuNulo('total_moeda'),
         total_brl_informado: numOuNulo('total_brl_informado'), empenho_reservado_id: v('empenho_reservado_id') || null, situacao: v('situacao'),
         previsao_entrega: v('previsao_entrega') ? lerDataBR(v('previsao_entrega')) : null, obs: v('obs') || null };
-      if (!reg.descricao && !v('pn')) return aviso('Informe a designação ou a referência.', 'erro');
-      if (!(reg.quantidade > 0) || reg.preco_unit_moeda === null) return aviso('Informe a quantidade e o preço unitário (ex.: 1.234,56).', 'erro');
       if (v('previsao_entrega') && !reg.previsao_entrega) return aviso('Previsão em formato inválido (dd/mm/aaaa).', 'erro');
       const r = await tentar(async () => {
         reg.item_id = await itemDoPN(v('pn'), reg.descricao);

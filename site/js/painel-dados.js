@@ -86,7 +86,7 @@ export function agruparEmpenhos(empenhos, nomePorId) {
     const empresa = nomePorId[e.fornecedor_id] || 'Sem fornecedor';
     if (!empresas.has(empresa)) empresas.set(empresa, { empresa, soma: vazio(), grupos: new Map() });
     const emp = empresas.get(empresa);
-    const ano = String(e.numero).slice(0, 4), tipo = tipoDaNatureza(e.natureza);
+    const ano = e.numero ? String(e.numero).slice(0, 4) : 'Sem número', tipo = tipoDaNatureza(e.natureza);
     const chave = `${ano}|${tipo === 'outros' ? e.natureza : tipo}`;
     if (!emp.grupos.has(chave)) emp.grupos.set(chave, { ano, tipo, rotulo: rotuloTipo(e.natureza), empenhos: [], soma: vazio() });
     const g = emp.grupos.get(chave);

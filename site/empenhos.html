@@ -36,7 +36,7 @@
 
     function desenhar() {
       const busca = $('#busca').value.trim().toUpperCase();
-      const lista = todos.filter((e) => (!busca || e.numero.includes(busca)) && (!$('#fornecedor').value || e.fornecedor_id === $('#fornecedor').value)
+      const lista = todos.filter((e) => (!busca || (e.numero || '').includes(busca)) && (!$('#fornecedor').value || e.fornecedor_id === $('#fornecedor').value)
         && (!$('#situacao').value || e.situacao === $('#situacao').value));
       const soma = (k) => lista.reduce((s, e) => s + Number(e[k]), 0);
       $('#totais').replaceChildren(...[['Valor dos empenhos', 'valor_atual'], ['Pago', 'pago'], ['Reservado', 'reservado'], ['Saldo real', 'saldo_real'], ['Saldo futuro', 'saldo_futuro']]

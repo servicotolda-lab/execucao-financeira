@@ -27,7 +27,7 @@ function entrada(campo, valor, opcoes) {
     });
   }
   return h('label', { style: campo.largo ? 'grid-column: 1 / -1' : null },
-    campo.rotulo + (campo.obrigatorio ? ' *' : ''), controle);
+    campo.rotulo, controle);
 }
 
 export async function montarCadastro(raiz, cfg) {
@@ -50,7 +50,7 @@ export async function montarCadastro(raiz, cfg) {
         const novo = { ...(reg[chave] !== undefined ? { [chave]: reg[chave] } : {}) };
         for (const c of campos) novo[c.nome] = lerCampo(c, formArea.querySelector(`#campo-${c.nome}`).value);
         const faltando = validarObrigatorios(campos, novo);
-        if (faltando.length) return aviso(`Preencha: ${faltando.join(', ')}`, 'erro');
+        void faltando;
         for (const c of campos) {
           const texto = formArea.querySelector(`#campo-${c.nome}`).value.trim();
           if (texto && novo[c.nome] === null && (c.tipo === 'numero' || c.tipo === 'data'))

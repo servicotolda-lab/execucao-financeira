@@ -12,14 +12,14 @@
     <h1 id="titulo">Novo empenho</h1>
     <div class="cartao">
       <div class="grade">
-        <label>SOLEMP (obrigatória a partir de 2026) <select id="solemp_id"></select></label>
-        <label>Número da NE * <input id="numero" placeholder="2026NE000985"></label>
-        <label>Data * <input id="data" placeholder="dd/mm/aaaa"></label>
+        <label>SOLEMP <select id="solemp_id"></select></label>
+        <label>Número da NE <input id="numero" placeholder="2026NE000985"></label>
+        <label>Data <input id="data" placeholder="dd/mm/aaaa"></label>
         <label>Tipo <select id="tipo"><option value="global">Global (entrega parcial)</option><option value="ordinario">Ordinário (entrega total)</option><option value="estimativo">Estimativo</option></select></label>
-        <label>Natureza da despesa * <input id="natureza" list="naturezas" placeholder="339030"></label>
+        <label>Natureza da despesa <input id="natureza" list="naturezas" placeholder="339030"></label>
         <label>Subelemento <input id="subelemento" placeholder="32"></label>
-        <label>Valor do empenho (R$) * <input id="valor_inicial" inputmode="decimal"></label>
-        <label>Fornecedor * <select id="fornecedor_id"></select></label>
+        <label>Valor do empenho (R$) <input id="valor_inicial" inputmode="decimal"></label>
+        <label>Fornecedor <select id="fornecedor_id"></select></label>
         <label>Contrato <select id="contrato_id"></select></label>
         <label>Projeto / evento <select id="projeto_id"></select></label>
         <label>Código da modalidade <input id="codigo_modalidade" placeholder="96"></label>
@@ -50,7 +50,7 @@
         <label>Tipo <select id="lanc-tipo"><option value="reforco">Reforço</option><option value="anulacao">Anulação</option></select></label>
         <label>Valor (R$) <input id="lanc-valor" inputmode="decimal"></label>
         <label>Data <input id="lanc-data" placeholder="dd/mm/aaaa"></label>
-        <label style="flex:1">Motivo * <input id="lanc-motivo"></label>
+        <label style="flex:1">Motivo <input id="lanc-motivo"></label>
         <button id="lancar">Lançar</button>
       </div>
     </div>
@@ -99,11 +99,8 @@
 
     $('#salvar').addEventListener('click', async () => {
       const reg = Object.fromEntries(CAMPOS.map((c) => [c, $('#' + c).value.trim() || null]));
-      reg.numero = (reg.numero || '').toUpperCase(); reg.tipo ||= 'global'; reg.situacao ||= 'ativo';
+      reg.numero = reg.numero ? reg.numero.toUpperCase() : null; reg.tipo ||= 'global'; reg.situacao ||= 'ativo';
       reg.data = lerDataBR($('#data').value); reg.valor_inicial = lerNumeroBR($('#valor_inicial').value);
-      if (!/^\d{4}NE\d{6}$/.test(reg.numero)) return aviso('Número da NE no formato AAAANE999999 (ex.: 2026NE000985).', 'erro');
-      if (!reg.data || reg.valor_inicial === null || !reg.fornecedor_id || !/^\d{6}$/.test(reg.natureza || '')) return aviso('Preencha data (dd/mm/aaaa), valor, fornecedor e natureza (6 dígitos).', 'erro');
-      if (!reg.solemp_id && reg.data >= '2026-01-01') return aviso('Escolha a SOLEMP deste empenho (obrigatório a partir de 2026).', 'erro');
       if (id) reg.id = id;
       const r = await tentar(() => salvar('empenhos', reg), 'Empenho salvo.');
       if (r && !id) { location.href = `empenho.html?id=${r.id}`; return; }

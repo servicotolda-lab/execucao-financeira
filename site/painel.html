@@ -54,14 +54,14 @@
     const COR = { material: '#2563eb', servico: '#ea8c00', permanente: '#16a34a' };
     const cps = await listarTudo('cps', { select: 'id, data, situacao' });
     const NOME = { material: 'Material (30)', servico: 'Serviço (39)', permanente: 'Permanente (52)' };
-    const anos = [...new Set(todosEmpenhos.map((e) => e.numero.slice(0, 4)))].sort().reverse();
+    const anos = [...new Set(todosEmpenhos.map((e) => (e.numero || '').slice(0, 4)).filter(Boolean))].sort().reverse();
     $('#f-ano').append(...anos.map((a) => h('option', { value: a }, a)));
     $('#f-emp').append(...fornecedores.map((f) => h('option', { value: f.id }, f.nome_curto)));
     let grafEmpresa, grafMes;
 
     function desenhar() {
       const ano = $('#f-ano').value, sit = $('#f-sit').value, empresa = $('#f-emp').value;
-      const empenhos = todosEmpenhos.filter((e) => (!ano || e.numero.startsWith(ano)) && (!sit || e.situacao === sit) && (!empresa || e.fornecedor_id === empresa));
+      const empenhos = todosEmpenhos.filter((e) => (!ano || (e.numero || '').startsWith(ano)) && (!sit || e.situacao === sit) && (!empresa || e.fornecedor_id === empresa));
       const grupos = saldosPorEmpresaTipo(empenhos, fornecedores);
       const cor = (g) => COR[g.tipo] || '#6b7280';
       const linha = (rot, v, cls = '') => h('div', { class: 'tipo-linha' }, h('span', {}, rot), h('strong', { class: cls }, R(v)));
@@ -107,7 +107,6 @@
       listarTudo('empenhos', { select: 'id, numero, solemp_id', filtros: { solemp_id: null } }),
       listarTudo('v_nota_situacao', { select: 'nota_id, numero, cp_id, situacao_rateio, valor, rateado' })]);
     const avisos = [
-      ...semSolemp.filter((e) => e.numero >= '2026').map((e) => ({ href: `empenho.html?id=${e.id}`, texto: `NE ${e.numero} sem SOLEMP ligada` })),
       ...semDivisao.filter((n) => n.cp_id && n.situacao_rateio !== 'completo').map((n) => ({ href: `nota.html?id=${n.nota_id}`, texto: `NF ${n.numero} está em CP e a divisão entre NEs não fecha (${R(n.rateado)} de ${R(n.valor)})` }))];
     $('#avisos').replaceChildren(avisos.length ? h('table', {}, h('tbody', {}, avisos.map((a) => h('tr', { class: 'clicavel', onclick: () => location.href = a.href }, h('td', {}, a.texto)))))
       : h('div', { class: 'vazio' }, 'Nenhum aviso.'));

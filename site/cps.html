@@ -13,9 +13,9 @@
     <div class="cartao">
       <strong id="titulo-form">Nova CP</strong>
       <div class="grade" style="margin-top:8px">
-        <label>Número * <input id="numero" placeholder="52/2026"></label>
+        <label>Número <input id="numero" placeholder="52/2026"></label>
         <label>NUP (SIGAD) <input id="nup" placeholder="63469.000409/2026-96"></label>
-        <label>Data * <input id="data" placeholder="dd/mm/aaaa"></label>
+        <label>Data <input id="data" placeholder="dd/mm/aaaa"></label>
         <label>Situação <select id="situacao"><option value="montando">Montando</option><option value="em_assinatura">Certificação em assinatura</option><option value="enviada">Enviada ao CeIMRG</option><option value="paga">Paga</option></select></label>
         <label style="grid-column:1/-1">Observação <input id="obs"></label>
       </div>
@@ -78,7 +78,6 @@
     $('#salvar').addEventListener('click', async () => {
       const reg = { numero: $('#numero').value.trim(), nup: $('#nup').value.trim() || null, data: lerDataBR($('#data').value),
         situacao: $('#situacao').value, obs: $('#obs').value.trim() || null };
-      if (!reg.numero || !reg.data) return aviso('Preencha número e data (dd/mm/aaaa).', 'erro');
       if (editando) reg.id = editando.id;
       const r = await tentar(() => salvar('cps', reg), 'CP salva.');
       if (r) { await carregar(); abrir(r); }
@@ -94,7 +93,7 @@
         const linhas = lista.map((n) => valoresDocumento({ nota: n, fornecedor: n.fornecedores, empenhos: n.nota_rateios.map((r) => r.empenhos.numero), assinantes }));
         const v = { ...linhas[0] };
         baixar(await gerarODT('justificativa.odt', v, linhas.map((l) => ({ NF: l.NF, EMISSAO: l.EMISSAO, VALOR: l.VALOR, EMPENHOS: l.EMPENHOS }))),
-          `Justificativa CP ${editando.numero.replace('/', '-')} ${lista[0].fornecedores.nome_curto}.odt`);
+          `Justificativa CP ${(editando.numero || 'sem número').replace('/', '-')} ${lista[0].fornecedores?.nome_curto || ''}.odt`);
       }
       return true;
     }, 'Justificativas geradas.'));

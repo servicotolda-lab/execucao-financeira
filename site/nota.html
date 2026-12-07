@@ -12,12 +12,12 @@
     <h1 id="titulo">Nova nota fiscal</h1>
     <div class="cartao">
       <div class="grade">
-        <label>Fornecedor * <select id="fornecedor_id"></select></label>
+        <label>Fornecedor <select id="fornecedor_id"></select></label>
         <label>CNPJ emissor (matriz/filial) <select id="cnpj_emissor"></select></label>
-        <label>Número da NF * <input id="numero"></label>
-        <label>Emissão * <input id="emissao" placeholder="dd/mm/aaaa"></label>
-        <label>Valor da nota (R$) * <input id="valor" inputmode="decimal"></label>
-        <label>Tipo * <select id="tipo"><option value="material">Material</option><option value="servico">Serviço</option></select></label>
+        <label>Número da NF <input id="numero"></label>
+        <label>Emissão <input id="emissao" placeholder="dd/mm/aaaa"></label>
+        <label>Valor da nota (R$) <input id="valor" inputmode="decimal"></label>
+        <label>Tipo <select id="tipo"><option value="material">Material</option><option value="servico">Serviço</option></select></label>
         <label>CP <select id="cp_id"></select></label>
         <label style="grid-column:1/-1">Chave de acesso (44 dígitos) <input id="chave_acesso"></label>
         <label style="grid-column:1/-1">Observação <input id="obs"></label>
@@ -43,7 +43,7 @@
         <div class="grade" style="margin-top:8px">
           <label>PN (se não vier de OV) <input id="ent-pn" list="pns-nota"></label>
           <label>Descrição / nomenclatura <input id="ent-desc"></label>
-          <label>Quantidade * <input id="ent-qtd" inputmode="decimal"></label>
+          <label>Quantidade <input id="ent-qtd" inputmode="decimal"></label>
           <label>Valor unitário (R$) <input id="ent-unit" inputmode="decimal"></label>
           <label>Valor total do item (R$) <input id="ent-valor" inputmode="decimal" placeholder="calculado se vazio"></label>
         </div>
@@ -102,8 +102,6 @@
       const reg = { fornecedor_id: $('#fornecedor_id').value, cnpj_emissor: $('#cnpj_emissor').value || null, numero: $('#numero').value.trim(),
         emissao: lerDataBR($('#emissao').value), valor: lerNumeroBR($('#valor').value), tipo: $('#tipo').value,
         cp_id: $('#cp_id').value || null, chave_acesso: $('#chave_acesso').value.replace(/\D/g, '') || null, obs: $('#obs').value.trim() || null };
-      if (!reg.fornecedor_id || !reg.numero || !reg.emissao || !(reg.valor > 0)) return aviso('Preencha fornecedor, número, emissão (dd/mm/aaaa) e valor.', 'erro');
-      if (reg.chave_acesso && reg.chave_acesso.length !== 44) return aviso('A chave de acesso tem 44 dígitos.', 'erro');
       if (id) reg.id = id;
       const r = await tentar(() => salvar('notas_fiscais', reg), 'Nota salva.');
       if (r && !id) {

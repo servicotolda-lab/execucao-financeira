@@ -35,7 +35,7 @@
 
     function desenhar() {
       const b = $('#busca').value.trim();
-      const lista = notas.filter((n) => (!b || n.numero.includes(b)) && (!$('#fornecedor').value || n.fornecedor_id === $('#fornecedor').value)
+      const lista = notas.filter((n) => (!b || (n.numero || '').includes(b)) && (!$('#fornecedor').value || n.fornecedor_id === $('#fornecedor').value)
         && ($('#filtro').value !== 'sem_cp' || !n.cp_id) && ($('#filtro').value !== 'rateio' || sit[n.id]?.situacao_rateio !== 'completo'));
       if (!lista.length) return $('#lista').replaceChildren(h('div', { class: 'vazio' }, 'Nenhuma nota.'));
       $('#lista').replaceChildren(h('table', {},

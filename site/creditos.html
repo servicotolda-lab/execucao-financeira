@@ -16,12 +16,12 @@
       <label style="margin-top:8px">Atalho: cole aqui a linha do SIAFI (consulta >CONRAZAO, conta 622110000)
         <input id="colar" placeholder="N 1 236885 3050000144 339030 785900 P3MACI001L0 600.000,00 C"></label>
       <div class="grade" style="margin-top:10px">
-        <label>PTRES * <select id="ptres"></select></label>
-        <label>Fonte (10 dígitos) * <input id="fonte"></label>
-        <label>Natureza * <input id="natureza" list="naturezas" placeholder="339030"></label>
-        <label>UGR * <input id="ugr" value="785900"></label>
+        <label>PTRES <select id="ptres"></select></label>
+        <label>Fonte (10 dígitos) <input id="fonte"></label>
+        <label>Natureza <input id="natureza" list="naturezas" placeholder="339030"></label>
+        <label>UGR <input id="ugr" value="785900"></label>
         <label>Plano interno (PI) <input id="pi"></label>
-        <label>Valor recebido (R$) * <input id="valor" inputmode="decimal"></label>
+        <label>Valor recebido (R$) <input id="valor" inputmode="decimal"></label>
         <label>Recebido em <input id="recebido_em" placeholder="dd/mm/aaaa"></label>
         <label>Origem do recurso <select id="origem_id"></select></label>
         <label style="grid-column:1/-1">Observação <input id="obs"></label>
@@ -85,13 +85,11 @@
     });
     $('#salvar').addEventListener('click', async () => {
       const reg = {
-        ptres: $('#ptres').value, fonte: $('#fonte').value.trim(), natureza: $('#natureza').value.trim(), ugr: $('#ugr').value.trim(),
+        ptres: $('#ptres').value || null, fonte: $('#fonte').value.trim() || null, natureza: $('#natureza').value.trim() || null, ugr: $('#ugr').value.trim() || null,
         pi: $('#pi').value.trim().toUpperCase() || null, valor: lerNumeroBR($('#valor').value),
         recebido_em: $('#recebido_em').value ? lerDataBR($('#recebido_em').value) : null,
         origem_id: $('#origem_id').value || null, obs: $('#obs').value.trim() || null,
       };
-      if (!reg.ptres || !/^\d{10}$/.test(reg.fonte) || !/^\d{6}$/.test(reg.natureza) || !/^\d{6}$/.test(reg.ugr) || reg.valor === null)
-        return aviso('Confira PTRES, fonte (10 dígitos), natureza (6), UGR (6) e valor.', 'erro');
       if ($('#recebido_em').value && !reg.recebido_em) return aviso('Data em formato inválido (use dd/mm/aaaa).', 'erro');
       if (editando) reg.id = editando;
       if (await tentar(() => salvar('celulas_credito', reg), 'Crédito salvo.')) { limpar(); carregar(); }

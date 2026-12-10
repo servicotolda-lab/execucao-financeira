@@ -53,15 +53,18 @@
         <label>Qtd. pedida <input data-f="quantidade" inputmode="decimal"></label>
         <label style="grid-column:1/-1">Designação <input data-f="descricao"></label>
         <label>Ref. encomendada (PN) <input data-f="pn" list="pns"></label>
-        <label>Ref. confirmada <input data-f="ref_confirmada"></label>
         <label>Previsão de entrega <input data-f="previsao_entrega" placeholder="dd/mm/aaaa"></label>
         <label>Preço unitário (moeda) <input data-f="preco_unit_moeda" inputmode="decimal"></label>
         <label>Total na moeda (com impostos) <input data-f="total_moeda" inputmode="decimal"><small>Em branco = Qtd × preço.</small></label>
         <label>Total R$ informado <input data-f="total_brl_informado" inputmode="decimal"><small>Em branco = total × PTAX.</small></label>
-        <label>NE prevista (reserva) <select data-f="empenho_reservado_id"></select></label>
-        <label>2ª NE (paga o resto) <select data-f="empenho_complemento_id"></select><small>Use quando o saldo da NE prevista não cobre o item.</small></label>
-        <label>Valor na NE prevista (R$) <input data-f="valor_no_principal" inputmode="decimal"><small>O resto do item fica na 2ª NE.</small></label>
-        <p class="ajuda" id="dlg-divisao" style="grid-column:1/-1"></p>
+        <label style="grid-column:1/-1">NE prevista (reserva) <select data-f="empenho_reservado_id"></select></label>
+        <div id="dlg-2ne" style="grid-column:1/-1;border:1px solid #d9534f;border-radius:8px;padding:10px" hidden>
+          <p id="dlg-divisao" style="margin:0 0 8px"></p>
+          <div class="grade">
+            <label>2ª NE (paga o resto) <select data-f="empenho_complemento_id"></select></label>
+            <label>Valor na 1ª NE (R$) <input data-f="valor_no_principal" inputmode="decimal"><small>Preenchido sozinho com o que cabe nela; pode mudar.</small></label>
+          </div>
+        </div>
         <label>Status <select data-f="situacao"><option value="aguardando">Aguardando</option><option value="parcial">Parcial</option><option value="entregue">Entregue</option><option value="cancelado">Cancelado</option></select></label>
         <label style="grid-column:1/-1">Observação / cobrança <input data-f="obs"></label>
       </div>
@@ -77,7 +80,7 @@
     import { formatarMoeda, formatarData, lerNumeroBR, lerDataBR, formatarNumero } from './js/formato.js';
     import { lerTextoOV } from './js/lerov.js';
     import { mesclarItens } from './js/ovmesclar.js';
-    import { sugerirDivisao } from './js/divisao.js';
+    import { sugerirDivisao, saldoDepois, reservaDoItemNaNE, totalBRLDoFormulario } from './js/divisao.js';
 
     const perfil = await exigirLogin();
     montarMenu('ovs', perfil);
@@ -174,12 +177,13 @@
         campoDlg(f).replaceChildren(h('option', { value: '' }, '—'), ...empenhos.filter((e) => e.situacao === 'ativo' || e.empenho_id === l[f])
           .map((e) => h('option', { value: e.empenho_id }, `${e.numero || 'sem número'} (saldo futuro ${formatarMoeda(e.saldo_futuro)})`)));
       const valores = { item_numero: l.item_numero, quantidade: l.quantidade != null ? formatarNumero(l.quantidade, 0) : '', descricao: l.nomenclatura,
-        pn: l.pn, ref_confirmada: l.ref_confirmada, previsao_entrega: formatarData(l.previsao_entrega),
+        pn: l.pn, previsao_entrega: formatarData(l.previsao_entrega),
         preco_unit_moeda: l.preco_unit_moeda != null ? formatarNumero(l.preco_unit_moeda, 2) : '', total_moeda: l.total_moeda != null ? formatarNumero(l.total_moeda, 2) : '',
         total_brl_informado: l.total_brl_informado != null ? formatarNumero(l.total_brl_informado, 2) : '', empenho_reservado_id: l.empenho_reservado_id || '',
         empenho_complemento_id: l.empenho_complemento_id || '', valor_no_principal: l.valor_no_principal != null ? formatarNumero(l.valor_no_principal, 2) : '',
         situacao: l.situacao || 'aguardando', obs: l.obs };
       for (const [k, v] of Object.entries(valores)) campoDlg(k).value = v ?? '';
+      campoDlg('valor_no_principal').dataset.manual = l.valor_no_principal != null ? '1' : '';
       mostrarDivisao();
       $('#dlg-entregas').textContent = l.ov_linha_id ? `Chegou ${formatarNumero(l.qtd_entregue, 0)} de ${formatarNumero(l.quantidade, 0)}${l.notas ? ` (NF ${l.notas})` : ''}. Falta ${formatarNumero(l.qtd_falta, 0)}. O que chegou é lançado na nota fiscal.` : '';
       $('#dlg-apagar').hidden = !l.ov_linha_id;
@@ -190,17 +194,37 @@
     $('#novo').addEventListener('click', () => abrirItem({ previsao_entrega: null }));
 
     // Dividir o item entre duas NEs quando o saldo da primeira não cobre.
-    function mostrarDivisao() {
-      const caixa = $('#dlg-divisao'), ne1 = campoDlg('empenho_reservado_id').value, ne2 = campoDlg('empenho_complemento_id').value;
-      const emp = empenhos.find((e) => e.empenho_id === ne1);
-      const s = emp && emEdicao?.ov_linha_id ? sugerirDivisao(emEdicao, ne1, emp.saldo_futuro) : null;
-      if (!s) return caixa.replaceChildren();
-      if (!s.precisaDividir && !ne2) return caixa.replaceChildren(h('span', { class: 'selo verde' }, `A NE ${emp.numero || ''} cobre o item inteiro.`));
-      caixa.replaceChildren(h('span', { class: `selo ${s.precisaDividir ? 'vermelho' : 'verde'}` },
-        s.precisaDividir ? `A NE ${emp.numero || ''} cobre ${formatarMoeda(s.cabe)} deste item. Faltam ${formatarMoeda(s.resto)} para outra NE.` : `A NE ${emp.numero || ''} cobre o item inteiro.`),
-        ' ', h('button', { type: 'button', class: 'secundario', onclick: () => { campoDlg('valor_no_principal').value = formatarNumero(s.cabe, 2); } }, `Usar ${formatarMoeda(s.cabe)} na NE prevista`));
+    // O item como está digitado agora (total em R$ pelos campos), sem NE: a reserva atual dele entra no "livre" de cada NE.
+    function itemDigitado() {
+      const n = (f) => (campoDlg(f).value.trim() ? lerNumeroBR(campoDlg(f).value.trim()) : null);
+      const total = totalBRLDoFormulario({ total_brl_informado: n('total_brl_informado'), total_moeda: n('total_moeda'), quantidade: n('quantidade'), preco_unit_moeda: n('preco_unit_moeda') }, ov?.moeda, ov?.ptax);
+      return { ...emEdicao, total_brl: total ?? emEdicao.total_brl, quantidade: n('quantidade') ?? emEdicao.quantidade,
+        situacao: campoDlg('situacao').value, empenho_reservado_id: null, empenho_complemento_id: null, valor_no_principal: null };
     }
-    for (const f of ['empenho_reservado_id', 'empenho_complemento_id']) campoDlg(f).addEventListener('change', mostrarDivisao);
+    const livre = (e) => Math.round(((Number(e.saldo_futuro) || 0) + reservaDoItemNaNE(emEdicao, e.empenho_id)) * 100) / 100;
+    const rotuloNE = (e, fica) => `${e.numero || 'sem número'} — tem ${formatarMoeda(livre(e))} → ${fica < 0 ? '⚠ fica NEGATIVO ' : 'fica '}${formatarMoeda(fica)}`;
+
+    // Mostra em cada NE quanto ela fica com este item; se a escolhida ficar negativa, abre a escolha da 2ª NE.
+    function mostrarDivisao() {
+      const it = itemDigitado(), sel1 = campoDlg('empenho_reservado_id'), sel2 = campoDlg('empenho_complemento_id'), campoValor = campoDlg('valor_no_principal');
+      const emp = (idE) => empenhos.find((e) => e.empenho_id === idE);
+      const e1 = emp(sel1.value);
+      const s = e1 ? sugerirDivisao(it, e1.empenho_id, livre(e1)) : null;
+      const resto = s?.precisaDividir ? s.resto : 0;
+      for (const o of sel1.options) { const e = emp(o.value); if (e) o.textContent = rotuloNE(e, saldoDepois(it, e.empenho_id, livre(e))); }
+      for (const o of sel2.options) { const e = emp(o.value); if (e) o.textContent = rotuloNE(e, Math.round((livre(e) - resto) * 100) / 100); }
+      $('#dlg-2ne').hidden = !(s?.precisaDividir || sel2.value);
+      if (!s) return $('#dlg-divisao').replaceChildren();
+      $('#dlg-divisao').replaceChildren(s.precisaDividir
+        ? h('span', {}, h('strong', {}, `A NE ${e1.numero || ''} ficaria ${formatarMoeda(saldoDepois(it, e1.empenho_id, livre(e1)))}.`),
+          ` Ela cobre ${formatarMoeda(s.cabe)} deste item. Escolha a NE que paga o resto (${formatarMoeda(s.resto)}):`)
+        : h('span', {}, `A NE ${e1.numero || ''} cobre o item inteiro.`));
+      if (sel2.value && !campoValor.dataset.manual) campoValor.value = formatarNumero(s.valorNoPrincipal, 2);
+    }
+    campoDlg('empenho_reservado_id').addEventListener('change', () => { campoDlg('valor_no_principal').dataset.manual = ''; mostrarDivisao(); });
+    campoDlg('empenho_complemento_id').addEventListener('change', mostrarDivisao);
+    campoDlg('valor_no_principal').addEventListener('input', (ev) => { ev.target.dataset.manual = '1'; });
+    for (const f of ['quantidade', 'preco_unit_moeda', 'total_moeda', 'total_brl_informado', 'situacao']) campoDlg(f).addEventListener('input', mostrarDivisao);
     $('#dlg-fechar').addEventListener('click', () => $('#dlg').close());
     $('#dlg-cancelar').addEventListener('click', async () => {
       const voltar = emEdicao.situacao === 'cancelado';
@@ -224,7 +248,7 @@
     $('#dlg-salvar').addEventListener('click', async () => {
       const v = (f) => campoDlg(f).value.trim();
       const numOuNulo = (f) => (v(f) ? lerNumeroBR(v(f)) : null);
-      const reg = { ov_id: id, item_numero: v('item_numero') || null, descricao: v('descricao') || null, ref_confirmada: v('ref_confirmada') || null,
+      const reg = { ov_id: id, item_numero: v('item_numero') || null, descricao: v('descricao') || null,
         quantidade: numOuNulo('quantidade'), preco_unit_moeda: numOuNulo('preco_unit_moeda'), total_moeda: numOuNulo('total_moeda'),
         total_brl_informado: numOuNulo('total_brl_informado'), empenho_reservado_id: v('empenho_reservado_id') || null, situacao: v('situacao'),
         empenho_complemento_id: v('empenho_complemento_id') || null, valor_no_principal: numOuNulo('valor_no_principal'),
@@ -238,8 +262,8 @@
       else if (reg.valor_no_principal == null) {
         // Valor em branco: usa o que cabe na NE prevista pelo saldo dela.
         const emp = empenhos.find((e) => e.empenho_id === reg.empenho_reservado_id);
-        const s = emp ? sugerirDivisao(emEdicao, reg.empenho_reservado_id, emp.saldo_futuro) : null;
-        reg.valor_no_principal = s ? s.cabe : 0;
+        const s = emp ? sugerirDivisao(itemDigitado(), emp.empenho_id, livre(emp)) : null;
+        reg.valor_no_principal = s ? s.valorNoPrincipal : 0;
       }
       const r = await tentar(async () => {
         reg.item_id = await itemDoPN(v('pn'), reg.descricao);

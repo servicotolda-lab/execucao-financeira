@@ -59,6 +59,9 @@
         <label>Total na moeda (com impostos) <input data-f="total_moeda" inputmode="decimal"><small>Em branco = Qtd × preço.</small></label>
         <label>Total R$ informado <input data-f="total_brl_informado" inputmode="decimal"><small>Em branco = total × PTAX.</small></label>
         <label>NE prevista (reserva) <select data-f="empenho_reservado_id"></select></label>
+        <label>2ª NE (paga o resto) <select data-f="empenho_complemento_id"></select><small>Use quando o saldo da NE prevista não cobre o item.</small></label>
+        <label>Valor na NE prevista (R$) <input data-f="valor_no_principal" inputmode="decimal"><small>O resto do item fica na 2ª NE.</small></label>
+        <p class="ajuda" id="dlg-divisao" style="grid-column:1/-1"></p>
         <label>Status <select data-f="situacao"><option value="aguardando">Aguardando</option><option value="parcial">Parcial</option><option value="entregue">Entregue</option><option value="cancelado">Cancelado</option></select></label>
         <label style="grid-column:1/-1">Observação / cobrança <input data-f="obs"></label>
       </div>
@@ -74,6 +77,7 @@
     import { formatarMoeda, formatarData, lerNumeroBR, lerDataBR, formatarNumero } from './js/formato.js';
     import { lerTextoOV } from './js/lerov.js';
     import { mesclarItens } from './js/ovmesclar.js';
+    import { sugerirDivisao } from './js/divisao.js';
 
     const perfil = await exigirLogin();
     montarMenu('ovs', perfil);
@@ -137,7 +141,7 @@
           h('td', {}, formatarData(l.previsao_entrega)), h('td', { class: 'num' }, l.dias_atraso > 0 ? h('span', { class: 'selo vermelho' }, `${l.dias_atraso} d`) : ''),
           h('td', { class: 'num' }, l.total_brl != null ? formatarMoeda(Math.round((l.total_brl / l.quantidade) * 100) / 100) : '—'), h('td', { class: 'num' }, l.total_brl != null ? h('strong', {}, formatarMoeda(l.total_brl)) : '—'),
           h('td', { class: 'num suave' }, formatarMoeda(l.preco_unit_moeda, m)), h('td', { class: 'num suave' }, formatarMoeda(l.total_moeda, m)),
-          h('td', {}, l.ne_prevista || ''), h('td', {}, l.notas || ''),
+          h('td', {}, [l.ne_prevista, l.ne_complemento].filter(Boolean).join(' / ')), h('td', {}, l.notas || ''),
           h('td', {}, h('span', { class: `selo ${COR_SIT[l.situacao]}` }, NOME_SIT[l.situacao]))))));
     }
     function desenharTabela() {
@@ -166,15 +170,17 @@
     function abrirItem(l) {
       emEdicao = l;
       $('#dlg-titulo').textContent = l.ov_linha_id ? `Item ${l.item_numero || ''}`.trim() : 'Novo item';
-      const sel = campoDlg('empenho_reservado_id');
-      sel.replaceChildren(h('option', { value: '' }, '—'), ...empenhos.filter((e) => e.situacao === 'ativo' || e.empenho_id === l.empenho_reservado_id)
-        .map((e) => h('option', { value: e.empenho_id }, `${e.numero} (saldo futuro ${formatarMoeda(e.saldo_futuro)})`)));
+      for (const f of ['empenho_reservado_id', 'empenho_complemento_id'])
+        campoDlg(f).replaceChildren(h('option', { value: '' }, '—'), ...empenhos.filter((e) => e.situacao === 'ativo' || e.empenho_id === l[f])
+          .map((e) => h('option', { value: e.empenho_id }, `${e.numero || 'sem número'} (saldo futuro ${formatarMoeda(e.saldo_futuro)})`)));
       const valores = { item_numero: l.item_numero, quantidade: l.quantidade != null ? formatarNumero(l.quantidade, 0) : '', descricao: l.nomenclatura,
         pn: l.pn, ref_confirmada: l.ref_confirmada, previsao_entrega: formatarData(l.previsao_entrega),
         preco_unit_moeda: l.preco_unit_moeda != null ? formatarNumero(l.preco_unit_moeda, 2) : '', total_moeda: l.total_moeda != null ? formatarNumero(l.total_moeda, 2) : '',
         total_brl_informado: l.total_brl_informado != null ? formatarNumero(l.total_brl_informado, 2) : '', empenho_reservado_id: l.empenho_reservado_id || '',
+        empenho_complemento_id: l.empenho_complemento_id || '', valor_no_principal: l.valor_no_principal != null ? formatarNumero(l.valor_no_principal, 2) : '',
         situacao: l.situacao || 'aguardando', obs: l.obs };
       for (const [k, v] of Object.entries(valores)) campoDlg(k).value = v ?? '';
+      mostrarDivisao();
       $('#dlg-entregas').textContent = l.ov_linha_id ? `Chegou ${formatarNumero(l.qtd_entregue, 0)} de ${formatarNumero(l.quantidade, 0)}${l.notas ? ` (NF ${l.notas})` : ''}. Falta ${formatarNumero(l.qtd_falta, 0)}. O que chegou é lançado na nota fiscal.` : '';
       $('#dlg-apagar').hidden = !l.ov_linha_id;
       $('#dlg-cancelar').hidden = !l.ov_linha_id;
@@ -182,6 +188,19 @@
       $('#dlg').showModal();
     }
     $('#novo').addEventListener('click', () => abrirItem({ previsao_entrega: null }));
+
+    // Dividir o item entre duas NEs quando o saldo da primeira não cobre.
+    function mostrarDivisao() {
+      const caixa = $('#dlg-divisao'), ne1 = campoDlg('empenho_reservado_id').value, ne2 = campoDlg('empenho_complemento_id').value;
+      const emp = empenhos.find((e) => e.empenho_id === ne1);
+      const s = emp && emEdicao?.ov_linha_id ? sugerirDivisao(emEdicao, ne1, emp.saldo_futuro) : null;
+      if (!s) return caixa.replaceChildren();
+      if (!s.precisaDividir && !ne2) return caixa.replaceChildren(h('span', { class: 'selo verde' }, `A NE ${emp.numero || ''} cobre o item inteiro.`));
+      caixa.replaceChildren(h('span', { class: `selo ${s.precisaDividir ? 'vermelho' : 'verde'}` },
+        s.precisaDividir ? `A NE ${emp.numero || ''} cobre ${formatarMoeda(s.cabe)} deste item. Faltam ${formatarMoeda(s.resto)} para outra NE.` : `A NE ${emp.numero || ''} cobre o item inteiro.`),
+        ' ', h('button', { type: 'button', class: 'secundario', onclick: () => { campoDlg('valor_no_principal').value = formatarNumero(s.cabe, 2); } }, `Usar ${formatarMoeda(s.cabe)} na NE prevista`));
+    }
+    for (const f of ['empenho_reservado_id', 'empenho_complemento_id']) campoDlg(f).addEventListener('change', mostrarDivisao);
     $('#dlg-fechar').addEventListener('click', () => $('#dlg').close());
     $('#dlg-cancelar').addEventListener('click', async () => {
       const voltar = emEdicao.situacao === 'cancelado';
@@ -208,8 +227,20 @@
       const reg = { ov_id: id, item_numero: v('item_numero') || null, descricao: v('descricao') || null, ref_confirmada: v('ref_confirmada') || null,
         quantidade: numOuNulo('quantidade'), preco_unit_moeda: numOuNulo('preco_unit_moeda'), total_moeda: numOuNulo('total_moeda'),
         total_brl_informado: numOuNulo('total_brl_informado'), empenho_reservado_id: v('empenho_reservado_id') || null, situacao: v('situacao'),
+        empenho_complemento_id: v('empenho_complemento_id') || null, valor_no_principal: numOuNulo('valor_no_principal'),
         previsao_entrega: v('previsao_entrega') ? lerDataBR(v('previsao_entrega')) : null, obs: v('obs') || null };
       if (v('previsao_entrega') && !reg.previsao_entrega) return aviso('Previsão em formato inválido (dd/mm/aaaa).', 'erro');
+      // 2ª NE sem a primeira: vira a NE prevista. Mesma NE nas duas: ignora a 2ª.
+      if (reg.empenho_complemento_id && (!reg.empenho_reservado_id || reg.empenho_complemento_id === reg.empenho_reservado_id)) {
+        reg.empenho_reservado_id ||= reg.empenho_complemento_id; reg.empenho_complemento_id = null;
+      }
+      if (!reg.empenho_complemento_id) reg.valor_no_principal = null;
+      else if (reg.valor_no_principal == null) {
+        // Valor em branco: usa o que cabe na NE prevista pelo saldo dela.
+        const emp = empenhos.find((e) => e.empenho_id === reg.empenho_reservado_id);
+        const s = emp ? sugerirDivisao(emEdicao, reg.empenho_reservado_id, emp.saldo_futuro) : null;
+        reg.valor_no_principal = s ? s.cabe : 0;
+      }
       const r = await tentar(async () => {
         reg.item_id = await itemDoPN(v('pn'), reg.descricao);
         if (emEdicao.ov_linha_id) reg.id = emEdicao.ov_linha_id;

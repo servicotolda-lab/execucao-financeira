@@ -113,7 +113,7 @@
         listar('v_celula_saldo', { ordem: 'recebido_em', asc: false }),
         listar('empenho_lancamentos', { filtros: { empenho_id: id }, ordem: 'data' }),
         listar('v_ov_linha_reserva', { filtros: { empenho_id: id } }),
-        listar('ov_linhas', { select: 'id, descricao, quantidade, situacao, ovs(id, numero), itens(pn, nomenclatura)', filtros: { empenho_reservado_id: id } }),
+        sb.from('ov_linhas').select('id, descricao, quantidade, situacao, ovs(id, numero), itens(pn, nomenclatura)').or(`empenho_reservado_id.eq.${id},empenho_complemento_id.eq.${id}`).then(({ data, error }) => { if (error) throw error; return data; }),
         listar('nota_rateios', { select: 'id, valor, notas_fiscais(id, numero, emissao, cps(numero))', filtros: { empenho_id: id } }),
       ]);
       const reservaDe = Object.fromEntries(reservasV.map((r) => [r.ov_linha_id, Number(r.reservado)]));

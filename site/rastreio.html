@@ -36,8 +36,8 @@
       let ids = [...ne.map((e) => e.id), ...sol.flatMap((s) => s.empenhos.map((e) => e.id))];
       const notasIds = [...nfs.map((n) => n.id), ...cps.flatMap((c) => c.notas_fiscais.map((n) => n.id))];
       if (ovs.length) {
-        const linhas = await q(sb.from('v_ov_planilha').select('ov_linha_id, empenho_reservado_id').in('ov_id', ovs.map((o) => o.id)));
-        ids.push(...linhas.map((l) => l.empenho_reservado_id));
+        const linhas = await q(sb.from('v_ov_planilha').select('ov_linha_id, empenho_reservado_id, empenho_complemento_id').in('ov_id', ovs.map((o) => o.id)));
+        ids.push(...linhas.flatMap((l) => [l.empenho_reservado_id, l.empenho_complemento_id]));
         const nl = linhas.length ? await q(sb.from('nota_linhas').select('nota_id').in('ov_linha_id', linhas.map((l) => l.ov_linha_id))) : [];
         notasIds.push(...nl.map((n) => n.nota_id));
       }
@@ -53,7 +53,7 @@
         q(sb.from('v_empenho_saldo').select('*').eq('empenho_id', empenhoId)),
         q(sb.from('empenhos').select('solemp_id, fornecedores(nome_curto), solemps(id, codigo, situacao, valor, celula_id, celula_credito)').eq('id', empenhoId)),
         q(sb.from('empenho_celulas').select('valor, celula_id').eq('empenho_id', empenhoId)),
-        q(sb.from('v_ov_planilha').select('ov_id, ov_numero, nomenclatura, item_numero, quantidade, qtd_entregue, total_brl, situacao').eq('empenho_reservado_id', empenhoId)),
+        q(sb.from('v_ov_planilha').select('ov_id, ov_numero, nomenclatura, item_numero, quantidade, qtd_entregue, total_brl, situacao').or(`empenho_reservado_id.eq.${empenhoId},empenho_complemento_id.eq.${empenhoId}`)),
         q(sb.from('nota_rateios').select('valor, notas_fiscais(id, numero, emissao, valor, cps(id, numero, situacao))').eq('empenho_id', empenhoId))]);
       const idsCel = uniq([...celulas.map((c) => c.celula_id), emp?.solemps?.celula_id]);
       const celInfo = idsCel.length ? await q(sb.from('v_celula_saldo').select('*').in('celula_id', idsCel)) : [];
